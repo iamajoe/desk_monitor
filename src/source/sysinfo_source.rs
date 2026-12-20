@@ -1,6 +1,6 @@
 //! Portable OS reads through `sysinfo`.
 
-use sysinfo::{Disks, Networks, System};
+use sysinfo::{DiskRefreshKind, Disks, Networks, System};
 
 use super::StatsSource;
 use crate::platform;
@@ -51,7 +51,10 @@ impl StatsSource for SysinfoSource {
     }
 
     fn volumes(&self) -> Vec<Volume> {
-        let Ok(disks) = Disks::new_with_refreshed_list() else {
+        // Only sizes are shown; skipping the kind and I/O usage lookups keeps the opening sample fast.
+        let Ok(disks) =
+            Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage())
+        else {
             return Vec::new();
         };
         disks

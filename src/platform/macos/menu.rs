@@ -96,33 +96,41 @@ impl MenuController {
         self.show(&stats_from_sample(&sample));
     }
 
-    /// Replaces the rows of the menu: one disabled item per Stat, then the Quit item.
+    /// Shows the Stats as rows above the footer (separator and Quit item).
+    /// While the row count is unchanged only the texts are updated, so an open menu does not
+    /// get rebuilt under the pointer and assistive technology keeps its place.
     fn show(&self, stats: &[Stat]) {
         let Some(menu) = self.ivars().menu.take() else {
             return;
         };
+        if menu.numberOfItems() == (stats.len() + FOOTER_ITEM_COUNT) as isize {
+            update_rows(&menu, stats);
+        } else {
+            self.rebuild(&menu, stats);
+        }
+        self.ivars().menu.set(Some(menu));
+    }
+
+    fn rebuild(&self, menu: &NSMenu, stats: &[Stat]) {
         menu.removeAllItems();
         for stat in stats {
             menu.addItem(&self.row_item(stat));
         }
         menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
         menu.addItem(&self.quit_item());
-        self.ivars().menu.set(Some(menu));
     }
 
     fn row_item(&self, stat: &Stat) -> Retained<NSMenuItem> {
-        let title = NSString::from_str(&format!("{}: {}", stat.label, stat.value));
         // SAFETY: a nil action and an empty key equivalent are valid arguments.
         let item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(self.mtm()),
-                &title,
+                &NSString::from_str(&row_title(stat)),
                 None,
                 ns_string!(""),
             )
         };
         item.setEnabled(false);
-        // Rows are disabled, so VoiceOver reads the explicit label with spelled-out symbols.
         item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
         item
     }
@@ -164,6 +172,24 @@ impl MenuController {
         if let Some(timer) = self.ivars().timer.take() {
             timer.invalidate();
         }
+    }
+}
+
+/// Separator and Quit item below the rows.
+const FOOTER_ITEM_COUNT: usize = 2;
+
+fn row_title(stat: &Stat) -> String {
+    format!("{}: {}", stat.label, stat.value)
+}
+
+/// Rows are disabled, so VoiceOver reads the explicit accessibility label with spelled-out symbols.
+fn update_rows(menu: &NSMenu, stats: &[Stat]) {
+    for (index, stat) in stats.iter().enumerate() {
+        let Some(item) = menu.itemAtIndex(index as isize) else {
+            continue;
+        };
+        item.setTitle(&NSString::from_str(&row_title(stat)));
+        item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
     }
 }
 
