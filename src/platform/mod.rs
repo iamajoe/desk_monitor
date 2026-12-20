@@ -5,17 +5,17 @@
 #[allow(unsafe_code)]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{read_power_draw_watts, read_power_in_watts, run_menu_bar};
+pub use macos::{open_target, read_power_draw_watts, read_power_in_watts, run_menu_bar};
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{read_power_draw_watts, read_power_in_watts, run_menu_bar};
+pub use linux::{open_target, read_power_draw_watts, read_power_in_watts, run_menu_bar};
 
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::{read_power_draw_watts, read_power_in_watts, run_menu_bar};
+pub use windows::{open_target, read_power_draw_watts, read_power_in_watts, run_menu_bar};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 compile_error!("desk_monitor supports macOS, Linux and Windows only (see ADR 0002)");

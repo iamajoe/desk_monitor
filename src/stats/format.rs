@@ -44,15 +44,22 @@ pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
     let mut stats = vec![
         stat(
             Group::Cpu,
+            Target::ProcessMonitor,
             "Busiest core",
             sample.max_core_percent.map(format_percent),
         ),
         stat(
             Group::Cpu,
+            Target::ProcessMonitor,
             "Total load",
             sample.core_equivalents.map(format_total_load),
         ),
-        stat(Group::Memory, "Used", sample.memory.map(format_memory)),
+        stat(
+            Group::Memory,
+            Target::ProcessMonitor,
+            "Used",
+            sample.memory.map(format_memory),
+        ),
     ];
     for volume in &sample.volumes {
         let value = format!(
@@ -60,35 +67,46 @@ pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
             format_gigabytes(volume.used_bytes),
             format_gigabytes(volume.total_bytes)
         );
-        stats.push(stat(Group::Disk, &volume.name, Some(value)));
+        let target = Target::Volume {
+            mount_point: volume.mount_point.clone(),
+        };
+        stats.push(stat(Group::Disk, target, &volume.name, Some(value)));
     }
     let rate = sample.network;
     stats.push(stat(
         Group::Network,
+        Target::NetworkSettings,
         "Download",
         rate.map(|rate| format_bytes_per_second(rate.down_bytes_per_second)),
     ));
     stats.push(stat(
         Group::Network,
+        Target::NetworkSettings,
         "Upload",
         rate.map(|rate| format_bytes_per_second(rate.up_bytes_per_second)),
     ));
     stats.push(stat(
         Group::Power,
+        Target::PowerSettings,
         "Power in",
         sample.power_in_watts.map(format_watts),
     ));
     if let Some(watts) = sample.power_draw_watts {
-        stats.push(stat(Group::Power, "Power draw", Some(format_watts(watts))));
+        stats.push(stat(
+            Group::Power,
+            Target::PowerSettings,
+            "Power draw",
+            Some(format_watts(watts)),
+        ));
     }
     stats
 }
 
-fn stat(group: Group, label: &str, value: Option<String>) -> Stat {
+fn stat(group: Group, target: Target, label: &str, value: Option<String>) -> Stat {
     let value = value.unwrap_or_else(|| MISSING.to_string());
     Stat {
         group,
-        target: Target::ProcessMonitor, // TODO: stub for the red gate
+        target,
         label: label.to_string(),
         accessibility_label: accessibility_label(label, &value),
         value,

@@ -1,6 +1,6 @@
 //! Pure menu layout: where headers and separators go between the Stat rows.
 
-use super::{Group, Stat, Target};
+use super::{Group, Stat};
 
 /// One item of the menu above its footer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +48,7 @@ pub fn menu_entries(stats: &[Stat]) -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stats::Target;
 
     fn stat(group: Group, label: &str) -> Stat {
         Stat {

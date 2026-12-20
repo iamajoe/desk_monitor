@@ -24,6 +24,9 @@ _Avoid_: battery drain
 **Network rate**: Bytes per second received and sent, summed over non-loopback interfaces.
 _Avoid_: bandwidth, speed
 
+**Target**: Where picking a Stat leads (process monitor, a volume, network settings, power settings). Platform independent; a platform maps it to its own app.
+_Avoid_: link, shortcut, destination
+
 **Volume**: A mounted disk shown as one Stat.
 _Avoid_: drive, partition
 

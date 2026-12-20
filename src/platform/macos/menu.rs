@@ -16,15 +16,17 @@ use objc2_app_kit::{
     NSVariableStatusItemLength,
 };
 use objc2_foundation::{
-    NSAttributedString, NSDictionary, NSObject, NSObjectProtocol, NSOperatingSystemVersion,
-    NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, ns_string,
+    NSAttributedString, NSDictionary, NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes,
+    NSString, NSTimer, ns_string,
 };
 
+use super::open::open_target;
+use super::os::is_macos_at_least;
 use crate::config;
 use crate::source::{Sampler, SysinfoSource};
 use crate::stats::format::stats_from_sample;
 use crate::stats::layout::{Entry, EntryKind, menu_entries};
-use crate::stats::{Group, Sample, Stat};
+use crate::stats::{Group, Sample, Stat, Target};
 
 /// Delegate state. `Cell<Option<T>>` with take/set avoids shared ownership and interior borrows.
 #[derive(Default)]
@@ -36,6 +38,8 @@ struct Ivars {
     status_item: Cell<Option<Retained<NSStatusItem>>>,
     /// Kinds of the items currently in the menu, to tell if it can be updated in place.
     shape: Cell<Vec<EntryKind>>,
+    /// Where each item of the menu leads when picked, indexed like the menu items.
+    targets: Cell<Vec<Option<Target>>>,
 }
 
 define_class!(
@@ -68,6 +72,12 @@ define_class!(
         fn refresh(&self, _timer: &NSTimer) {
             self.take_refresh_sample();
         }
+
+        // SAFETY: the signature matches a menu item action, `-(void)openRow:(id)sender`.
+        #[unsafe(method(openRow:))]
+        fn open_row(&self, sender: &NSMenuItem) {
+            self.open_item_target(sender.tag());
+        }
     }
 );
 
@@ -78,6 +88,19 @@ impl MenuController {
         let this = Self::alloc(mtm).set_ivars(ivars);
         // SAFETY: the signature of `NSObject`'s `init` is correct.
         unsafe { msg_send![super(this), init] }
+    }
+
+    /// Opens where the picked row leads. The menu closes by itself, which stops the sampling.
+    fn open_item_target(&self, index: isize) {
+        let targets = self.ivars().targets.take();
+        let target = usize::try_from(index)
+            .ok()
+            .and_then(|index| targets.get(index))
+            .and_then(Option::as_ref);
+        if let Some(target) = target {
+            open_target(target);
+        }
+        self.ivars().targets.set(targets);
     }
 
     fn take_opening_sample(&self) {
@@ -112,6 +135,9 @@ impl MenuController {
         };
         let entries = menu_entries(stats);
         let shape: Vec<EntryKind> = entries.iter().map(Entry::kind).collect();
+        self.ivars()
+            .targets
+            .set(entries.iter().map(entry_target).collect());
         if self.ivars().shape.take() == shape {
             update_rows(&menu, &entries);
         } else {
@@ -123,8 +149,8 @@ impl MenuController {
 
     fn rebuild(&self, menu: &NSMenu, entries: &[Entry]) {
         menu.removeAllItems();
-        for entry in entries {
-            menu.addItem(&self.entry_item(entry));
+        for (index, entry) in entries.iter().enumerate() {
+            menu.addItem(&self.entry_item(index, entry));
         }
         if !entries.is_empty() {
             menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
@@ -132,10 +158,10 @@ impl MenuController {
         menu.addItem(&self.quit_item());
     }
 
-    fn entry_item(&self, entry: &Entry) -> Retained<NSMenuItem> {
+    fn entry_item(&self, index: usize, entry: &Entry) -> Retained<NSMenuItem> {
         match entry {
             Entry::Header(group) => self.header_item(*group),
-            Entry::Row(stat) => self.row_item(stat),
+            Entry::Row(stat) => self.row_item(index, stat),
             Entry::Separator => NSMenuItem::separatorItem(self.mtm()),
         }
     }
@@ -154,14 +180,21 @@ impl MenuController {
         item
     }
 
-    fn row_item(&self, stat: &Stat) -> Retained<NSMenuItem> {
+    /// A row that opens its target when picked; `index` finds the target again from the item's tag.
+    fn row_item(&self, index: usize, stat: &Stat) -> Retained<NSMenuItem> {
         let item = self.plain_item(&NSString::from_str(&row_title(stat)));
+        item.setTag(index as isize);
+        // SAFETY: `openRow:` is defined on this class with the menu item action signature.
+        unsafe {
+            item.setTarget(Some(self));
+            item.setAction(Some(sel!(openRow:)));
+        }
         item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
+        item.setAccessibilityHelp(Some(&NSString::from_str(&stat.target.hint())));
         item
     }
 
-    /// An enabled item without an action: it keeps the normal text color (disabled items are
-    /// dimmed and hard to read) and picking it only closes the menu.
+    /// An enabled item: it keeps the normal text color (disabled items are dimmed and hard to read).
     fn plain_item(&self, title: &NSString) -> Retained<NSMenuItem> {
         // SAFETY: a nil action and an empty key equivalent are valid arguments.
         unsafe {
@@ -216,13 +249,10 @@ impl MenuController {
 
 /// Section headers (`NSMenuItem.sectionHeader(title:)`) exist from macOS 14.
 fn has_native_section_headers() -> bool {
-    let sonoma = NSOperatingSystemVersion {
-        majorVersion: 14,
-        minorVersion: 0,
-        patchVersion: 0,
-    };
-    NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(sonoma)
+    is_macos_at_least(SECTION_HEADERS_MACOS_MAJOR)
 }
+
+const SECTION_HEADERS_MACOS_MAJOR: isize = 14;
 
 fn bold_title(title: &NSString) -> Retained<NSAttributedString> {
     let font = NSFont::boldSystemFontOfSize(NSFont::systemFontSize());
@@ -234,6 +264,13 @@ fn bold_title(title: &NSString) -> Retained<NSAttributedString> {
             title,
             Some(&attributes),
         )
+    }
+}
+
+fn entry_target(entry: &Entry) -> Option<Target> {
+    match entry {
+        Entry::Row(stat) => Some(stat.target.clone()),
+        Entry::Header(_) | Entry::Separator => None,
     }
 }
 
@@ -252,6 +289,7 @@ fn update_rows(menu: &NSMenu, entries: &[Entry]) {
         };
         item.setTitle(&NSString::from_str(&row_title(stat)));
         item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
+        item.setAccessibilityHelp(Some(&NSString::from_str(&stat.target.hint())));
     }
 }
 
