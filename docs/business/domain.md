@@ -1,7 +1,7 @@
 # Domain
 Menu-bar app; clicking opens a menu of key/value Stat rows.
 ## Groups and rows
-Rows are listed under a header per Group, in this order. A native section header is used on macOS 14+, a bold disabled item before that.
+Rows are listed under a header per Group, in this order. A native section header is used on macOS 14+, a bold non-selectable item before that.
 - CPU
   - Busiest core: highest single-core utilization, 0–100%.
   - Total load: sum of per-core load in core-equivalents and the core count (`4.3 of 10 cores`).

@@ -147,29 +147,31 @@ impl MenuController {
         if has_native_section_headers() {
             return NSMenuItem::sectionHeaderWithTitle(&title, self.mtm());
         }
-        let item = self.disabled_item(&title);
+        let item = self.plain_item(&title);
+        // Not selectable, so it reads as a heading and not as a row.
+        item.setEnabled(false);
         item.setAttributedTitle(Some(&bold_title(&title)));
         item
     }
 
     fn row_item(&self, stat: &Stat) -> Retained<NSMenuItem> {
-        let item = self.disabled_item(&NSString::from_str(&row_title(stat)));
+        let item = self.plain_item(&NSString::from_str(&row_title(stat)));
         item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
         item
     }
 
-    fn disabled_item(&self, title: &NSString) -> Retained<NSMenuItem> {
+    /// An enabled item without an action: it keeps the normal text color (disabled items are
+    /// dimmed and hard to read) and picking it only closes the menu.
+    fn plain_item(&self, title: &NSString) -> Retained<NSMenuItem> {
         // SAFETY: a nil action and an empty key equivalent are valid arguments.
-        let item = unsafe {
+        unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(self.mtm()),
                 title,
                 None,
                 ns_string!(""),
             )
-        };
-        item.setEnabled(false);
-        item
+        }
     }
 
     fn quit_item(&self) -> Retained<NSMenuItem> {
@@ -239,7 +241,7 @@ fn row_title(stat: &Stat) -> String {
     format!("{}: {}", stat.label, stat.value)
 }
 
-/// Rows are disabled, so VoiceOver reads the explicit accessibility label with spelled-out symbols.
+/// VoiceOver reads the explicit accessibility label, which spells out the missing marker.
 fn update_rows(menu: &NSMenu, entries: &[Entry]) {
     for (index, entry) in entries.iter().enumerate() {
         let Entry::Row(stat) = entry else {
