@@ -52,8 +52,8 @@ pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
     for volume in &sample.volumes {
         let value = format!(
             "{} / {} GB",
-            gigabytes(volume.used_bytes),
-            gigabytes(volume.total_bytes)
+            format_gigabytes(volume.used_bytes),
+            format_gigabytes(volume.total_bytes)
         );
         stats.push(stat(&volume.name, Some(value)));
     }
@@ -89,7 +89,7 @@ fn format_memory(memory: (u64, u64)) -> String {
     format!("{:.1} / {:.1} GiB", used as f64 / GIB, total as f64 / GIB)
 }
 
-fn gigabytes(bytes: u64) -> String {
+fn format_gigabytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / GB)
 }
 

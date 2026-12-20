@@ -16,3 +16,6 @@ pub use linux::{read_power_draw_watts, read_power_in_watts, run_menu_bar};
 mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{read_power_draw_watts, read_power_in_watts, run_menu_bar};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+compile_error!("desk_monitor supports macOS, Linux and Windows only (see ADR 0002)");
