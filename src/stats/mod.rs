@@ -59,10 +59,32 @@ impl Group {
     }
 }
 
+/// Where picking a Stat leads. Platform independent: each platform decides which of its apps or
+/// settings screens fulfils it (see `platform::open_target`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The system's process and resource monitor.
+    ProcessMonitor,
+    /// A mounted volume, shown in the file manager.
+    Volume {
+        mount_point: String,
+    },
+    NetworkSettings,
+    PowerSettings,
+}
+
+impl Target {
+    /// Spoken hint for assistive technology.
+    pub fn hint(&self) -> String {
+        todo!("TODO: stub for the red gate")
+    }
+}
+
 /// One labelled key/value row in the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stat {
     pub group: Group,
+    pub target: Target,
     pub label: String,
     pub value: String,
     pub accessibility_label: String,

@@ -1,6 +1,6 @@
 //! Pure formatting of a [`Sample`] into menu rows.
 
-use super::{Group, Sample, Stat};
+use super::{Group, Sample, Stat, Target};
 
 /// Shown for any reading that is unavailable. Never `0`.
 pub const MISSING: &str = "—";
@@ -88,6 +88,7 @@ fn stat(group: Group, label: &str, value: Option<String>) -> Stat {
     let value = value.unwrap_or_else(|| MISSING.to_string());
     Stat {
         group,
+        target: Target::ProcessMonitor, // TODO: stub for the red gate
         label: label.to_string(),
         accessibility_label: accessibility_label(label, &value),
         value,
@@ -206,6 +207,53 @@ mod tests {
                 (Group::Power, "Power draw", "12 W"),
             ])
         );
+    }
+
+    #[test]
+    fn stats_from_sample_points_each_row_at_its_target() {
+        // Act
+        let stats = stats_from_sample(&full_sample());
+        // Assert
+        let targets: Vec<(String, Target)> = stats
+            .iter()
+            .map(|stat| (stat.label.clone(), stat.target.clone()))
+            .collect();
+        let volume = |mount_point: &str| Target::Volume {
+            mount_point: mount_point.to_string(),
+        };
+        let expected = vec![
+            ("Busiest core".to_string(), Target::ProcessMonitor),
+            ("Total load".to_string(), Target::ProcessMonitor),
+            ("Used".to_string(), Target::ProcessMonitor),
+            ("Macintosh HD".to_string(), volume("/")),
+            ("Backup".to_string(), volume("/Volumes/Backup")),
+            ("Download".to_string(), Target::NetworkSettings),
+            ("Upload".to_string(), Target::NetworkSettings),
+            ("Power in".to_string(), Target::PowerSettings),
+            ("Power draw".to_string(), Target::PowerSettings),
+        ];
+        assert_eq!(targets, expected);
+    }
+
+    #[test]
+    fn target_hint_tells_where_the_row_leads() {
+        let cases = [
+            (Target::ProcessMonitor, "Opens the process monitor"),
+            (
+                Target::Volume {
+                    mount_point: "/Volumes/Backup".into(),
+                },
+                "Opens the volume /Volumes/Backup",
+            ),
+            (Target::NetworkSettings, "Opens the network settings"),
+            (Target::PowerSettings, "Opens the power settings"),
+        ];
+        for (target, expected) in cases {
+            // Act
+            let actual = target.hint();
+            // Assert
+            assert_eq!(actual, expected);
+        }
     }
 
     #[test]

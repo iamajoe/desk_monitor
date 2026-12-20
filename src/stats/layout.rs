@@ -1,6 +1,6 @@
 //! Pure menu layout: where headers and separators go between the Stat rows.
 
-use super::{Group, Stat};
+use super::{Group, Stat, Target};
 
 /// One item of the menu above its footer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +51,7 @@ mod tests {
 
     fn stat(group: Group, label: &str) -> Stat {
         Stat {
+            target: Target::ProcessMonitor,
             group,
             label: label.into(),
             value: "1".into(),
