@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::stats::{Sample, Volume};
+use crate::stats::{NetworkRate, Sample, Volume, cpu, network, volume};
 
 /// Everything the stats core needs from the operating system.
 pub trait StatsSource {
@@ -26,27 +26,67 @@ pub struct Sampler<S: StatsSource> {
 
 impl<S: StatsSource> Sampler<S> {
     pub fn new(source: S) -> Self {
-        Self { source, previous_network: None }
+        Self {
+            source,
+            previous_network: None,
+        }
     }
 
     /// Opening sample: two CPU readings `gap` apart. `pause` waits for the gap and `now` is the clock.
-    pub fn open_with<P, C>(&mut self, gap: Duration, pause: P, now: C) -> Sample
+    pub fn open_with<P, C>(&mut self, gap: Duration, pause: P, mut now: C) -> Sample
     where
         P: FnOnce(Duration),
         C: FnMut() -> Instant,
     {
-        let _ = (gap, pause, now);
-        todo!("TODO: stub for the red gate")
+        self.source.refresh_cpu();
+        self.previous_network = self.read_network(now());
+        pause(gap);
+        self.source.refresh_cpu();
+        self.build_sample(now())
     }
 
     /// Later sample: one CPU reading, network rate against the previous sample.
-    pub fn refresh_with<C>(&mut self, now: C) -> Sample
+    pub fn refresh_with<C>(&mut self, mut now: C) -> Sample
     where
         C: FnMut() -> Instant,
     {
-        let _ = now;
-        todo!("TODO: stub for the red gate")
+        self.source.refresh_cpu();
+        self.build_sample(now())
     }
+
+    fn read_network(&self, at: Instant) -> Option<(u64, u64, Instant)> {
+        let (down, up) = self.source.network_bytes()?;
+        Some((down, up, at))
+    }
+
+    fn build_sample(&mut self, at: Instant) -> Sample {
+        let usages = self.source.cpu_usages();
+        let current = self.read_network(at);
+        let network = network_rate(self.previous_network, current);
+        self.previous_network = current;
+        Sample {
+            max_core_percent: cpu::max_core_percent(&usages),
+            core_equivalents: cpu::core_equivalents(&usages),
+            memory: self.source.memory(),
+            volumes: volume::select_volumes(self.source.volumes()),
+            network,
+            power_in_watts: self.source.power_in_watts(),
+            power_draw_watts: self.source.power_draw_watts(),
+        }
+    }
+}
+
+fn network_rate(
+    previous: Option<(u64, u64, Instant)>,
+    current: Option<(u64, u64, Instant)>,
+) -> Option<NetworkRate> {
+    let (previous_down, previous_up, previous_at) = previous?;
+    let (current_down, current_up, current_at) = current?;
+    let elapsed = current_at.saturating_duration_since(previous_at);
+    Some(NetworkRate {
+        down_bytes_per_second: network::rate(previous_down, current_down, elapsed)?,
+        up_bytes_per_second: network::rate(previous_up, current_up, elapsed)?,
+    })
 }
 
 #[cfg(test)]
@@ -101,7 +141,10 @@ mod tests {
     #[test]
     fn opening_sample_reads_cpu_twice_and_later_samples_once() {
         // Arrange
-        let source = FakeSource { cpu: vec![50.0, 100.0], ..FakeSource::default() };
+        let source = FakeSource {
+            cpu: vec![50.0, 100.0],
+            ..FakeSource::default()
+        };
         let mut sampler = Sampler::new(source);
         let gap = Duration::from_millis(200);
         // Act
@@ -126,10 +169,17 @@ mod tests {
     #[test]
     fn opening_network_rate_uses_both_opening_readings() {
         // Arrange: 1 s between readings, 1 MB down, 85 kB up.
-        let source = FakeSource { network: vec![(0, 0), (1_000_000, 85_000)], ..FakeSource::default() };
+        let source = FakeSource {
+            network: vec![(0, 0), (1_000_000, 85_000)],
+            ..FakeSource::default()
+        };
         let mut sampler = Sampler::new(source);
         // Act
-        let sample = sampler.open_with(Duration::from_secs(1), |_| {}, stepping_clock(Duration::from_secs(1)));
+        let sample = sampler.open_with(
+            Duration::from_secs(1),
+            |_| {},
+            stepping_clock(Duration::from_secs(1)),
+        );
         // Assert
         let network = sample.network.expect("network rate");
         assert_eq!(network.down_bytes_per_second, 1_000_000);
@@ -170,7 +220,12 @@ mod tests {
     #[test]
     fn sample_filters_volumes() {
         let source = FakeSource {
-            volumes: vec![Volume { name: "Data".into(), mount_point: "/System/Volumes/Data".into(), used_bytes: 1, total_bytes: 2 }],
+            volumes: vec![Volume {
+                name: "Data".into(),
+                mount_point: "/System/Volumes/Data".into(),
+                used_bytes: 1,
+                total_bytes: 2,
+            }],
             ..FakeSource::default()
         };
         let mut sampler = Sampler::new(source);

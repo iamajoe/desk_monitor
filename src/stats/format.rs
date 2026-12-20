@@ -5,24 +5,102 @@ use super::{NetworkRate, Sample, Stat};
 /// Shown for any reading that is unavailable. Never `0`.
 pub const MISSING: &str = "—";
 
+const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+const GB: f64 = 1_000_000_000.0;
+const RATE_UNITS: [&str; 4] = ["B/s", "kB/s", "MB/s", "GB/s"];
+
 /// Bytes per second auto-scaled in base 10 (`B/s`, `kB/s`, `MB/s`, `GB/s`).
+/// Values of 100 or more in a unit drop the decimal.
 pub fn format_bytes_per_second(bytes_per_second: u64) -> String {
-    let _ = bytes_per_second;
-    todo!("TODO: stub for the red gate")
+    let mut unit_index = 0;
+    let mut value = bytes_per_second as f64;
+    while value >= 1000.0 && unit_index < RATE_UNITS.len() - 1 {
+        value /= 1000.0;
+        unit_index += 1;
+    }
+    // 999_960 B/s rounds to "1000.0 kB/s"; promote it to the next unit instead.
+    if unit_index < RATE_UNITS.len() - 1 && value >= 999.95 {
+        value /= 1000.0;
+        unit_index += 1;
+    }
+    let unit = RATE_UNITS[unit_index];
+    if unit_index == 0 || value >= 100.0 {
+        return format!("{value:.0} {unit}");
+    }
+    format!("{value:.1} {unit}")
 }
 
 /// Spoken form of a row: `"<label>: <value>"` with arrows and the missing marker spelled out.
 pub fn accessibility_label(label: &str, value: &str) -> String {
-    let _ = (label, value);
-    todo!("TODO: stub for the red gate")
+    let spoken = value
+        .replace("↓ ", "down ")
+        .replace(" ↑ ", ", up ")
+        .replace(MISSING, "unavailable");
+    format!("{label}: {spoken}")
 }
 
 /// Formats the sample as rows in menu order: Max core, Core usage, Memory, one row per
 /// Volume, Network, Power in, and Power draw only when it is available.
 pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
-    let _ = sample;
-    let _ = NetworkRate { down_bytes_per_second: 0, up_bytes_per_second: 0 };
-    todo!("TODO: stub for the red gate")
+    let mut stats = vec![
+        stat("Max core", sample.max_core_percent.map(format_percent)),
+        stat("Core usage", sample.core_equivalents.map(format_core_usage)),
+        stat("Memory", sample.memory.map(format_memory)),
+    ];
+    for volume in &sample.volumes {
+        let value = format!(
+            "{} / {} GB",
+            gigabytes(volume.used_bytes),
+            gigabytes(volume.total_bytes)
+        );
+        stats.push(stat(&volume.name, Some(value)));
+    }
+    stats.push(stat("Network", sample.network.map(format_network)));
+    stats.push(stat("Power in", sample.power_in_watts.map(format_watts)));
+    if let Some(watts) = sample.power_draw_watts {
+        stats.push(stat("Power draw", Some(format_watts(watts))));
+    }
+    stats
+}
+
+fn stat(label: &str, value: Option<String>) -> Stat {
+    let value = value.unwrap_or_else(|| MISSING.to_string());
+    Stat {
+        label: label.to_string(),
+        accessibility_label: accessibility_label(label, &value),
+        value,
+    }
+}
+
+fn format_percent(percent: f32) -> String {
+    // `round` rounds half away from zero; `{:.0}` alone rounds half to even.
+    format!("{:.0}%", percent.round())
+}
+
+fn format_core_usage(usage: (f32, usize)) -> String {
+    let (equivalents, cores) = usage;
+    format!("{equivalents:.1} / {cores} cores")
+}
+
+fn format_memory(memory: (u64, u64)) -> String {
+    let (used, total) = memory;
+    format!("{:.1} / {:.1} GiB", used as f64 / GIB, total as f64 / GIB)
+}
+
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / GB)
+}
+
+fn format_network(rate: NetworkRate) -> String {
+    format!(
+        "↓ {} ↑ {}",
+        format_bytes_per_second(rate.down_bytes_per_second),
+        format_bytes_per_second(rate.up_bytes_per_second)
+    )
+}
+
+fn format_watts(watts: f32) -> String {
+    format!("{:.0} W", watts.round())
 }
 
 #[cfg(test)]
@@ -58,17 +136,33 @@ mod tests {
             core_equivalents: Some((4.3, 10)),
             memory: Some((13_314_398_618, 34_359_738_368)),
             volumes: vec![
-                Volume { name: "Macintosh HD".into(), mount_point: "/".into(), used_bytes: 245_100_000_000, total_bytes: 494_400_000_000 },
-                Volume { name: "Backup".into(), mount_point: "/Volumes/Backup".into(), used_bytes: 1_000_000_000, total_bytes: 2_000_000_000 },
+                Volume {
+                    name: "Macintosh HD".into(),
+                    mount_point: "/".into(),
+                    used_bytes: 245_100_000_000,
+                    total_bytes: 494_400_000_000,
+                },
+                Volume {
+                    name: "Backup".into(),
+                    mount_point: "/Volumes/Backup".into(),
+                    used_bytes: 1_000_000_000,
+                    total_bytes: 2_000_000_000,
+                },
             ],
-            network: Some(NetworkRate { down_bytes_per_second: 1_200_000, up_bytes_per_second: 85_000 }),
+            network: Some(NetworkRate {
+                down_bytes_per_second: 1_200_000,
+                up_bytes_per_second: 85_000,
+            }),
             power_in_watts: Some(60.6),
             power_draw_watts: Some(12.4),
         }
     }
 
     fn pairs(stats: &[Stat]) -> Vec<(String, String)> {
-        stats.iter().map(|stat| (stat.label.clone(), stat.value.clone())).collect()
+        stats
+            .iter()
+            .map(|stat| (stat.label.clone(), stat.value.clone()))
+            .collect()
     }
 
     #[test]
@@ -128,22 +222,41 @@ mod tests {
     #[test]
     fn rounding_of_percent_and_watts() {
         let cases = [
-            ("percent rounds down", Some(36.4_f32), Some(0.4_f32), "36%", "0 W"),
+            (
+                "percent rounds down",
+                Some(36.4_f32),
+                Some(0.4_f32),
+                "36%",
+                "0 W",
+            ),
             ("percent rounds up", Some(36.5), Some(0.5), "37%", "1 W"),
             ("full", Some(100.0), Some(99.6), "100%", "100 W"),
         ];
         for (name, percent, watts, expected_percent, expected_watts) in cases {
-            let sample = Sample { max_core_percent: percent, power_in_watts: watts, ..Sample::default() };
+            let sample = Sample {
+                max_core_percent: percent,
+                power_in_watts: watts,
+                ..Sample::default()
+            };
             let stats = stats_from_sample(&sample);
             assert_eq!(stats[0].value, expected_percent, "{name}");
-            assert_eq!(stats.last().map(|stat| stat.value.as_str()), Some(expected_watts), "{name}");
+            assert_eq!(
+                stats.last().map(|stat| stat.value.as_str()),
+                Some(expected_watts),
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn accessibility_label_spells_out_arrows_and_dash() {
         let cases = [
-            ("network", "Network", "↓ 1.2 MB/s ↑ 85 kB/s", "Network: down 1.2 MB/s, up 85 kB/s"),
+            (
+                "network",
+                "Network",
+                "↓ 1.2 MB/s ↑ 85 kB/s",
+                "Network: down 1.2 MB/s, up 85 kB/s",
+            ),
             ("missing", "Power in", "—", "Power in: unavailable"),
             ("plain", "Max core", "37%", "Max core: 37%"),
         ];
@@ -156,6 +269,9 @@ mod tests {
     fn stats_carry_accessibility_labels() {
         let stats = stats_from_sample(&Sample::default());
         let power_in = stats.iter().find(|stat| stat.label == "Power in");
-        assert_eq!(power_in.map(|stat| stat.accessibility_label.as_str()), Some("Power in: unavailable"));
+        assert_eq!(
+            power_in.map(|stat| stat.accessibility_label.as_str()),
+            Some("Power in: unavailable")
+        );
     }
 }
