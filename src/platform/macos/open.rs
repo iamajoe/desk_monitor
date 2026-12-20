@@ -27,23 +27,17 @@ fn url_for(target: &Target) -> Option<objc2::rc::Retained<NSURL>> {
         Target::Volume { mount_point } => {
             Some(NSURL::fileURLWithPath(&NSString::from_str(mount_point)))
         }
-        Target::NetworkSettings | Target::PowerSettings => {
+        Target::PowerSettings => {
             let address = settings_url(target, is_macos_at_least(SYSTEM_SETTINGS_MACOS_MAJOR))?;
             NSURL::URLWithString(&NSString::from_str(address))
         }
     }
 }
 
-/// System Settings pane addresses. Newer macOS uses `*.extension` panes, older uses preference panes.
+/// System Settings pane address. Newer macOS uses `*.extension` panes, older uses preference panes.
 /// https://developer.apple.com/documentation/devicemanagement/systempreferences-url-schemes
 fn settings_url(target: &Target, has_system_settings: bool) -> Option<&'static str> {
     match (target, has_system_settings) {
-        (Target::NetworkSettings, true) => {
-            Some("x-apple.systempreferences:com.apple.Network-Settings.extension")
-        }
-        (Target::NetworkSettings, false) => {
-            Some("x-apple.systempreferences:com.apple.preference.network")
-        }
         (Target::PowerSettings, true) => {
             Some("x-apple.systempreferences:com.apple.Battery-Settings.extension")
         }
@@ -61,18 +55,6 @@ mod tests {
     #[test]
     fn settings_url_depends_on_the_macos_generation() {
         let cases = [
-            (
-                "network new",
-                Target::NetworkSettings,
-                true,
-                Some("x-apple.systempreferences:com.apple.Network-Settings.extension"),
-            ),
-            (
-                "network old",
-                Target::NetworkSettings,
-                false,
-                Some("x-apple.systempreferences:com.apple.preference.network"),
-            ),
             (
                 "power new",
                 Target::PowerSettings,

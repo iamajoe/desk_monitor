@@ -4,7 +4,7 @@ A tiny menu bar system monitor. Click the menu bar item to see a menu of key/val
 
 It samples **only while the menu is open**: nothing runs in the background while it is closed. No network access, no telemetry, no configuration.
 
-Picking a row opens where it leads: Activity Monitor, the volume in Finder, or the Network or Battery settings.
+Picking a row opens where it leads: Activity Monitor, the volume in Finder, or the Battery settings.
 
 macOS first; Linux and Windows are stubbed (see `docs/adr/0002-macos-first-portable-core.md`).
 

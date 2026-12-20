@@ -75,13 +75,13 @@ pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
     let rate = sample.network;
     stats.push(stat(
         Group::Network,
-        Target::NetworkSettings,
+        Target::ProcessMonitor,
         "Download",
         rate.map(|rate| format_bytes_per_second(rate.down_bytes_per_second)),
     ));
     stats.push(stat(
         Group::Network,
-        Target::NetworkSettings,
+        Target::ProcessMonitor,
         "Upload",
         rate.map(|rate| format_bytes_per_second(rate.up_bytes_per_second)),
     ));
@@ -263,7 +263,6 @@ mod tests {
                 },
                 "Opens the volume /Volumes/Backup",
             ),
-            (Target::NetworkSettings, "Opens the network settings"),
             (Target::PowerSettings, "Opens the power settings"),
         ];
         for (target, expected) in cases {

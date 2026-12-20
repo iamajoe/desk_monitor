@@ -69,7 +69,6 @@ pub enum Target {
     Volume {
         mount_point: String,
     },
-    NetworkSettings,
     PowerSettings,
 }
 
@@ -79,7 +78,6 @@ impl Target {
         match self {
             Target::ProcessMonitor => "Opens the process monitor".to_string(),
             Target::Volume { mount_point } => format!("Opens the volume {mount_point}"),
-            Target::NetworkSettings => "Opens the network settings".to_string(),
             Target::PowerSettings => "Opens the power settings".to_string(),
         }
     }

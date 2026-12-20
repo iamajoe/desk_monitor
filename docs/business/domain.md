@@ -17,9 +17,8 @@ Rows are listed under a header per Group, in this order. A native section header
   - Power draw: total system power in watts, on battery, on AC and on desktops; shown only when the platform reports it. On macOS it comes from the SMC key `PSTR`, falling back to battery voltage × current while on battery.
 ## Where a row leads
 Picking a row opens its Target and closes the menu. The Target is platform independent; each platform decides which app or screen fulfils it.
-- Busiest core, Total load, Used: the process monitor (macOS: Activity Monitor, just launched, no scripting).
+- Busiest core, Total load, Used, Download, Upload: the process monitor (macOS: Activity Monitor, just launched, no scripting).
 - Disk rows: that volume in the file manager (macOS: Finder).
-- Download, Upload: the network settings (macOS: System Settings, Network).
 - Power in, Power draw: the power settings (macOS: System Settings, Battery; before macOS 13 the preference panes).
 - Every row carries a spoken hint of where it leads, e.g. "Opens the network settings".
 ## Lifecycle of a Sample
