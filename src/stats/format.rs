@@ -1,6 +1,6 @@
 //! Pure formatting of a [`Sample`] into menu rows.
 
-use super::{NetworkRate, Sample, Stat};
+use super::{Group, NetworkRate, Sample, Stat};
 
 /// Shown for any reading that is unavailable. Never `0`.
 pub const MISSING: &str = "—";
@@ -45,9 +45,17 @@ pub fn accessibility_label(label: &str, value: &str) -> String {
 /// Volume, Network, Power in, and Power draw only when it is available.
 pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
     let mut stats = vec![
-        stat("Max core", sample.max_core_percent.map(format_percent)),
-        stat("Core usage", sample.core_equivalents.map(format_core_usage)),
-        stat("Memory", sample.memory.map(format_memory)),
+        stat(
+            Group::Cpu,
+            "Max core",
+            sample.max_core_percent.map(format_percent),
+        ),
+        stat(
+            Group::Cpu,
+            "Core usage",
+            sample.core_equivalents.map(format_core_usage),
+        ),
+        stat(Group::Memory, "Memory", sample.memory.map(format_memory)),
     ];
     for volume in &sample.volumes {
         let value = format!(
@@ -55,19 +63,28 @@ pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
             format_gigabytes(volume.used_bytes),
             format_gigabytes(volume.total_bytes)
         );
-        stats.push(stat(&volume.name, Some(value)));
+        stats.push(stat(Group::Disk, &volume.name, Some(value)));
     }
-    stats.push(stat("Network", sample.network.map(format_network)));
-    stats.push(stat("Power in", sample.power_in_watts.map(format_watts)));
+    stats.push(stat(
+        Group::Network,
+        "Network",
+        sample.network.map(format_network),
+    ));
+    stats.push(stat(
+        Group::Power,
+        "Power in",
+        sample.power_in_watts.map(format_watts),
+    ));
     if let Some(watts) = sample.power_draw_watts {
-        stats.push(stat("Power draw", Some(format_watts(watts))));
+        stats.push(stat(Group::Power, "Power draw", Some(format_watts(watts))));
     }
     stats
 }
 
-fn stat(label: &str, value: Option<String>) -> Stat {
+fn stat(group: Group, label: &str, value: Option<String>) -> Stat {
     let value = value.unwrap_or_else(|| MISSING.to_string());
     Stat {
+        group,
         label: label.to_string(),
         accessibility_label: accessibility_label(label, &value),
         value,
@@ -162,32 +179,38 @@ mod tests {
         }
     }
 
-    fn pairs(stats: &[Stat]) -> Vec<(String, String)> {
+    fn rows(stats: &[Stat]) -> Vec<(Group, String, String)> {
         stats
             .iter()
-            .map(|stat| (stat.label.clone(), stat.value.clone()))
+            .map(|stat| (stat.group, stat.label.clone(), stat.value.clone()))
+            .collect()
+    }
+
+    fn expected(rows: &[(Group, &str, &str)]) -> Vec<(Group, String, String)> {
+        rows.iter()
+            .map(|(group, label, value)| (*group, label.to_string(), value.to_string()))
             .collect()
     }
 
     #[test]
-    fn stats_from_sample_formats_full_sample_in_order() {
+    fn stats_from_sample_formats_full_sample_grouped_in_order() {
         // Act
         let stats = stats_from_sample(&full_sample());
         // Assert
-        let expected: Vec<(String, String)> = [
-            ("Max core", "37%"),
-            ("Core usage", "4.3 / 10 cores"),
-            ("Memory", "12.4 / 32.0 GiB"),
-            ("Macintosh HD", "245.1 / 494.4 GB"),
-            ("Backup", "1.0 / 2.0 GB"),
-            ("Network", "↓ 1.2 MB/s ↑ 85.0 kB/s"),
-            ("Power in", "61 W"),
-            ("Power draw", "12 W"),
-        ]
-        .into_iter()
-        .map(|(label, value)| (label.to_string(), value.to_string()))
-        .collect();
-        assert_eq!(pairs(&stats), expected);
+        assert_eq!(
+            rows(&stats),
+            expected(&[
+                (Group::Cpu, "Busiest core", "37%"),
+                (Group::Cpu, "Total load", "4.3 of 10 cores"),
+                (Group::Memory, "Used", "12.4 / 32.0 GiB"),
+                (Group::Disk, "Macintosh HD", "245.1 / 494.4 GB"),
+                (Group::Disk, "Backup", "1.0 / 2.0 GB"),
+                (Group::Network, "Download", "1.2 MB/s"),
+                (Group::Network, "Upload", "85.0 kB/s"),
+                (Group::Power, "Power in", "61 W"),
+                (Group::Power, "Power draw", "12 W"),
+            ])
+        );
     }
 
     #[test]
@@ -195,17 +218,17 @@ mod tests {
         // Act
         let stats = stats_from_sample(&Sample::default());
         // Assert
-        let expected: Vec<(String, String)> = [
-            ("Max core", "—"),
-            ("Core usage", "—"),
-            ("Memory", "—"),
-            ("Network", "—"),
-            ("Power in", "—"),
-        ]
-        .into_iter()
-        .map(|(label, value)| (label.to_string(), value.to_string()))
-        .collect();
-        assert_eq!(pairs(&stats), expected);
+        assert_eq!(
+            rows(&stats),
+            expected(&[
+                (Group::Cpu, "Busiest core", "—"),
+                (Group::Cpu, "Total load", "—"),
+                (Group::Memory, "Used", "—"),
+                (Group::Network, "Download", "—"),
+                (Group::Network, "Upload", "—"),
+                (Group::Power, "Power in", "—"),
+            ])
+        );
     }
 
     #[test]
@@ -253,16 +276,11 @@ mod tests {
     }
 
     #[test]
-    fn accessibility_label_spells_out_arrows_and_dash() {
+    fn accessibility_label_spells_out_the_missing_marker() {
         let cases = [
-            (
-                "network",
-                "Network",
-                "↓ 1.2 MB/s ↑ 85 kB/s",
-                "Network: down 1.2 MB/s, up 85 kB/s",
-            ),
             ("missing", "Power in", "—", "Power in: unavailable"),
-            ("plain", "Max core", "37%", "Max core: 37%"),
+            ("rate", "Download", "1.2 MB/s", "Download: 1.2 MB/s"),
+            ("plain", "Busiest core", "37%", "Busiest core: 37%"),
         ];
         for (name, label, value, expected) in cases {
             assert_eq!(accessibility_label(label, value), expected, "{name}");

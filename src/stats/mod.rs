@@ -2,6 +2,7 @@
 
 pub mod cpu;
 pub mod format;
+pub mod layout;
 pub mod network;
 pub mod volume;
 
@@ -35,9 +36,33 @@ pub struct Sample {
     pub power_draw_watts: Option<f32>,
 }
 
+/// The menu section a Stat belongs to, in menu order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Cpu,
+    Memory,
+    Disk,
+    Network,
+    Power,
+}
+
+impl Group {
+    /// Header text shown above the group's rows.
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Cpu => "CPU",
+            Group::Memory => "Memory",
+            Group::Disk => "Disk",
+            Group::Network => "Network",
+            Group::Power => "Power",
+        }
+    }
+}
+
 /// One labelled key/value row in the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stat {
+    pub group: Group,
     pub label: String,
     pub value: String,
     pub accessibility_label: String,
