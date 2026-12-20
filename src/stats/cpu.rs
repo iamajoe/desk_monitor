@@ -93,6 +93,17 @@ mod tests {
     }
 
     #[test]
+    fn unusable_readings_are_clamped_to_the_valid_range() {
+        let usages = [f32::NAN, -5.0, 250.0, f32::INFINITY];
+        // Act
+        let max = max_core_percent(&usages);
+        let equivalents = core_equivalents(&usages);
+        // Assert: NaN and negative count as 0, anything above 100 counts as 100.
+        assert_eq!(max, Some(100.0));
+        assert_eq!(equivalents, Some((2.0, 4)));
+    }
+
+    #[test]
     fn core_equivalents_matches_spec_example_exactly() {
         assert_eq!(core_equivalents(&[50.0, 100.0, 0.0, 30.0]), Some((1.8, 4)));
     }

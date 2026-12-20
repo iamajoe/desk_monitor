@@ -121,6 +121,8 @@ mod tests {
             ("eighty five kilobytes", 85_000, "85.0 kB/s"),
             ("one gigabyte", 1_000_000_000, "1.0 GB/s"),
             ("rounds up into next unit", 999_960, "1.0 MB/s"),
+            ("integer rounding promotes unit", 999_500, "1.0 MB/s"),
+            ("just below promotion", 999_499, "999 kB/s"),
         ];
         for (name, input, expected) in cases {
             // Act
