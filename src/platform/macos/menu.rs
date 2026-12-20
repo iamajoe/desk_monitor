@@ -1,9 +1,10 @@
-//! Status item, menu and timer. Sampling runs only between `menuWillOpen:` and `menuDidClose:`.
-//! https://developer.apple.com/documentation/appkit/nsmenudelegate
+//! The macOS menu bar shell. It holds no logic: it forwards what happens to the portable
+//! [`Monitor`] as events and performs the commands that come back with AppKit.
+//! <https://developer.apple.com/documentation/appkit/nsmenudelegate>
 
 use std::cell::Cell;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -22,24 +23,24 @@ use objc2_foundation::{
 
 use super::open::open_target;
 use super::os::is_macos_at_least;
+use super::source::MacosSource;
 use crate::config;
-use crate::source::{Sampler, SysinfoSource};
-use crate::stats::format::stats_from_sample;
-use crate::stats::layout::{Entry, EntryKind, menu_entries};
-use crate::stats::{Group, Sample, Stat, Target};
+use crate::monitor::{Command, Event, Monitor, Render};
+use crate::stats::Group;
+use crate::stats::Stat;
+use crate::stats::layout::Entry;
 
-/// Delegate state. `Cell<Option<T>>` with take/set avoids shared ownership and interior borrows.
+const SECTION_HEADERS_MACOS_MAJOR: isize = 14;
+
+/// Delegate state: the portable monitor and the AppKit objects that must stay alive.
+/// `Cell<Option<T>>` with take/set avoids shared ownership and interior borrows.
 #[derive(Default)]
 struct Ivars {
-    sampler: Cell<Option<Sampler<SysinfoSource>>>,
+    monitor: Cell<Option<Monitor<MacosSource>>>,
     timer: Cell<Option<Retained<NSTimer>>>,
     menu: Cell<Option<Retained<NSMenu>>>,
     /// Held only to keep the menu bar item alive; dropping it removes the item.
     status_item: Cell<Option<Retained<NSStatusItem>>>,
-    /// Kinds of the items currently in the menu, to tell if it can be updated in place.
-    shape: Cell<Vec<EntryKind>>,
-    /// Where each item of the menu leads when picked, indexed like the menu items.
-    targets: Cell<Vec<Option<Target>>>,
 }
 
 define_class!(
@@ -56,13 +57,12 @@ define_class!(
     unsafe impl NSMenuDelegate for MenuController {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _menu: &NSMenu) {
-            self.take_opening_sample();
-            self.start_timer();
+            self.dispatch(Event::MenuOpened);
         }
 
         #[unsafe(method(menuDidClose:))]
         fn menu_did_close(&self, _menu: &NSMenu) {
-            self.stop_timer();
+            self.dispatch(Event::MenuClosed);
         }
     }
 
@@ -70,83 +70,62 @@ define_class!(
         // SAFETY: the signature matches the NSTimer target selector `-(void)refresh:(NSTimer *)`.
         #[unsafe(method(refresh:))]
         fn refresh(&self, _timer: &NSTimer) {
-            self.take_refresh_sample();
+            self.dispatch(Event::Tick);
         }
 
         // SAFETY: the signature matches a menu item action, `-(void)openRow:(id)sender`.
         #[unsafe(method(openRow:))]
         fn open_row(&self, sender: &NSMenuItem) {
-            self.open_item_target(sender.tag());
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.dispatch(Event::RowPicked(index));
+            }
         }
     }
 );
 
 impl MenuController {
-    fn new(mtm: MainThreadMarker, sampler: Sampler<SysinfoSource>) -> Retained<Self> {
+    fn new(mtm: MainThreadMarker, monitor: Monitor<MacosSource>) -> Retained<Self> {
         let ivars = Ivars::default();
-        ivars.sampler.set(Some(sampler));
+        ivars.monitor.set(Some(monitor));
         let this = Self::alloc(mtm).set_ivars(ivars);
         // SAFETY: the signature of `NSObject`'s `init` is correct.
         unsafe { msg_send![super(this), init] }
     }
 
-    /// Opens where the picked row leads. The menu closes by itself, which stops the sampling.
-    fn open_item_target(&self, index: isize) {
-        let targets = self.ivars().targets.take();
-        let target = usize::try_from(index)
-            .ok()
-            .and_then(|index| targets.get(index))
-            .and_then(Option::as_ref);
-        if let Some(target) = target {
-            open_target(target);
-        }
-        self.ivars().targets.set(targets);
-    }
-
-    fn take_opening_sample(&self) {
-        self.sample_and_show(|sampler| {
-            sampler.open_with(config::OPENING_CPU_GAP, std::thread::sleep, Instant::now)
-        });
-    }
-
-    fn take_refresh_sample(&self) {
-        self.sample_and_show(|sampler| sampler.refresh_with(Instant::now));
-    }
-
-    /// Takes the sampler out of its cell, samples, puts it back and shows the rows.
-    fn sample_and_show<F>(&self, sample: F)
-    where
-        F: FnOnce(&mut Sampler<SysinfoSource>) -> Sample,
-    {
-        let Some(mut sampler) = self.ivars().sampler.take() else {
+    /// Reports an event to the monitor, then performs what it asks for. The monitor is put back
+    /// before performing, so a command that triggers another event finds it.
+    fn dispatch(&self, event: Event) {
+        let Some(mut monitor) = self.ivars().monitor.take() else {
             return;
         };
-        let sample = sample(&mut sampler);
-        self.ivars().sampler.set(Some(sampler));
-        self.show(&stats_from_sample(&sample));
+        let commands = monitor.handle(event);
+        self.ivars().monitor.set(Some(monitor));
+        for command in commands {
+            self.perform(command);
+        }
     }
 
-    /// Shows the Stats grouped under headers, above the footer (separator and Quit item).
-    /// While the shape of the menu is unchanged only the row texts are updated, so an open menu
-    /// does not get rebuilt under the pointer and assistive technology keeps its place.
-    fn show(&self, stats: &[Stat]) {
+    fn perform(&self, command: Command) {
+        match command {
+            Command::Render(render) => self.render(&render),
+            Command::StartTimer(interval) => self.start_timer(interval),
+            Command::StopTimer => self.stop_timer(),
+            Command::Open(target) => open_target(&target),
+        }
+    }
+
+    fn render(&self, render: &Render) {
         let Some(menu) = self.ivars().menu.take() else {
             return;
         };
-        let entries = menu_entries(stats);
-        let shape: Vec<EntryKind> = entries.iter().map(Entry::kind).collect();
-        self.ivars()
-            .targets
-            .set(entries.iter().map(entry_target).collect());
-        if self.ivars().shape.take() == shape {
-            update_rows(&menu, &entries);
-        } else {
-            self.rebuild(&menu, &entries);
+        match render {
+            Render::Rebuild(entries) => self.rebuild(&menu, entries),
+            Render::UpdateRows(entries) => update_rows(&menu, entries),
         }
-        self.ivars().shape.set(shape);
         self.ivars().menu.set(Some(menu));
     }
 
+    /// Items are tagged with their entry index, which is what [`Event::RowPicked`] carries.
     fn rebuild(&self, menu: &NSMenu, entries: &[Entry]) {
         menu.removeAllItems();
         for (index, entry) in entries.iter().enumerate() {
@@ -167,7 +146,7 @@ impl MenuController {
     }
 
     /// Native section header on macOS 14+, a bold disabled item before that.
-    /// https://developer.apple.com/documentation/appkit/nsmenuitem/sectionheader(title:)
+    /// <https://developer.apple.com/documentation/appkit/nsmenuitem/sectionheader(title:)>
     fn header_item(&self, group: Group) -> Retained<NSMenuItem> {
         let title = NSString::from_str(group.title());
         if has_native_section_headers() {
@@ -180,17 +159,16 @@ impl MenuController {
         item
     }
 
-    /// A row that opens its target when picked; `index` finds the target again from the item's tag.
     fn row_item(&self, index: usize, stat: &Stat) -> Retained<NSMenuItem> {
-        let item = self.plain_item(&NSString::from_str(&row_title(stat)));
-        item.setTag(index as isize);
+        let item = self.plain_item(&NSString::from_str(&stat.title()));
+        // A tag that does not fit is left at 0, which is never a row (index 0 is a header).
+        item.setTag(isize::try_from(index).unwrap_or_default());
         // SAFETY: `openRow:` is defined on this class with the menu item action signature.
         unsafe {
             item.setTarget(Some(self));
             item.setAction(Some(sel!(openRow:)));
         }
-        item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
-        item.setAccessibilityHelp(Some(&NSString::from_str(&stat.target.hint())));
+        describe_row(&item, stat);
         item
     }
 
@@ -221,14 +199,14 @@ impl MenuController {
     }
 
     /// The timer is added in the common modes so it also fires while the menu is tracking.
-    /// https://developer.apple.com/documentation/foundation/nsrunloopcommonmodes
-    fn start_timer(&self) {
+    /// <https://developer.apple.com/documentation/foundation/nsrunloopcommonmodes>
+    fn start_timer(&self, interval: Duration) {
         self.stop_timer();
         let target: &AnyObject = self;
         // SAFETY: `refresh:` is defined on this class with the NSTimer target signature.
         let timer = unsafe {
             NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
-                Duration::as_secs_f64(&config::REFRESH_INTERVAL),
+                interval.as_secs_f64(),
                 target,
                 sel!(refresh:),
                 None,
@@ -252,8 +230,6 @@ fn has_native_section_headers() -> bool {
     is_macos_at_least(SECTION_HEADERS_MACOS_MAJOR)
 }
 
-const SECTION_HEADERS_MACOS_MAJOR: isize = 14;
-
 fn bold_title(title: &NSString) -> Retained<NSAttributedString> {
     let font = NSFont::boldSystemFontOfSize(NSFont::systemFontSize());
     // SAFETY: `NSFontAttributeName` is a valid attribute key and its value is an NSFont.
@@ -267,34 +243,30 @@ fn bold_title(title: &NSString) -> Retained<NSAttributedString> {
     }
 }
 
-fn entry_target(entry: &Entry) -> Option<Target> {
-    match entry {
-        Entry::Row(stat) => Some(stat.target.clone()),
-        Entry::Header(_) | Entry::Separator => None,
-    }
-}
-
-fn row_title(stat: &Stat) -> String {
-    format!("{}: {}", stat.label, stat.value)
-}
-
 /// VoiceOver reads the explicit accessibility label, which spells out the missing marker.
+fn describe_row(item: &NSMenuItem, stat: &Stat) {
+    item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
+    item.setAccessibilityHelp(Some(&NSString::from_str(&stat.target.hint())));
+}
+
 fn update_rows(menu: &NSMenu, entries: &[Entry]) {
     for (index, entry) in entries.iter().enumerate() {
         let Entry::Row(stat) = entry else {
             continue;
         };
-        let Some(item) = menu.itemAtIndex(index as isize) else {
+        let Some(item) = isize::try_from(index)
+            .ok()
+            .and_then(|index| menu.itemAtIndex(index))
+        else {
             continue;
         };
-        item.setTitle(&NSString::from_str(&row_title(stat)));
-        item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
-        item.setAccessibilityHelp(Some(&NSString::from_str(&stat.target.hint())));
+        item.setTitle(&NSString::from_str(&stat.title()));
+        describe_row(&item, stat);
     }
 }
 
 /// Shows the status item and runs the application until it is quit.
-pub fn run_menu_bar() -> ExitCode {
+pub fn run_menu_bar(monitor: Monitor<MacosSource>) -> ExitCode {
     let Some(mtm) = MainThreadMarker::new() else {
         eprintln!(
             "{}: the menu bar must be driven from the main thread",
@@ -302,22 +274,12 @@ pub fn run_menu_bar() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    let sampler = match SysinfoSource::new() {
-        Ok(source) => Sampler::new(source),
-        Err(error) => {
-            eprintln!(
-                "{}: cannot read system information: {error}",
-                config::APP_NAME
-            );
-            return ExitCode::FAILURE;
-        }
-    };
 
     let app = NSApplication::sharedApplication(mtm);
     // Accessory: no Dock icon, even when run unbundled.
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let controller = MenuController::new(mtm, sampler);
+    let controller = MenuController::new(mtm, monitor);
     let menu = NSMenu::new(mtm);
     menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     menu.setAutoenablesItems(false);
@@ -329,15 +291,14 @@ pub fn run_menu_bar() -> ExitCode {
 
     controller.ivars().menu.set(Some(menu));
     controller.ivars().status_item.set(Some(status_item));
-    // The menu is empty until it first opens; the Quit item must exist before then.
-    controller.show(&[]);
+    controller.dispatch(Event::Started);
 
     app.run();
     ExitCode::SUCCESS
 }
 
 /// Template SF Symbol (follows light/dark); falls back to a text title when it is unavailable.
-/// https://developer.apple.com/documentation/appkit/nsimage/init(systemsymbolname:accessibilitydescription:)
+/// <https://developer.apple.com/documentation/appkit/nsimage/init(systemsymbolname:accessibilitydescription:)>
 fn show_menu_bar_icon(status_item: &NSStatusItem, mtm: MainThreadMarker) {
     let Some(button) = status_item.button(mtm) else {
         return;

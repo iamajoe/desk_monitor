@@ -3,6 +3,9 @@
 **Stat**: One labelled key/value row in the menu.
 _Avoid_: metric, widget, item
 
+**Readings**: The raw values one platform reads from its OS in one go (CPU, memory, volumes, network counters, power), in a shape common to all platforms.
+_Avoid_: stats, metrics
+
 **Sample**: One reading of all Stats at a moment in time.
 _Avoid_: snapshot, tick
 

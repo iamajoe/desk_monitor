@@ -178,4 +178,14 @@ release: bundle
     mkdir -p dist
     ditto -c -k --keepParent target/bundle/desk_monitor.app "dist/desk_monitor-{{version}}-macos-$(uname -m).zip"
 
-ci: deps-check lint test license-audit
+# Build the docs; broken links or bare URLs in comments fail.
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items
+
+# Type-check the platform stubs, which proves every platform keeps the same contract.
+check-platforms:
+    rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc
+    cargo check --locked --target x86_64-unknown-linux-gnu
+    cargo check --locked --target x86_64-pc-windows-msvc
+
+ci: deps-check lint test doc license-audit check-platforms

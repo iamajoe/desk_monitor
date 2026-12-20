@@ -3,6 +3,7 @@
 //! The stats core is platform independent; OS specific code lives in [`platform`].
 
 pub mod config;
+pub mod monitor;
 pub mod platform;
 pub mod source;
 pub mod stats;

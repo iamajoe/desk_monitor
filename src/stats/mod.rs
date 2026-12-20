@@ -92,3 +92,27 @@ pub struct Stat {
     pub value: String,
     pub accessibility_label: String,
 }
+
+impl Stat {
+    /// The row text as shown in the menu.
+    pub fn title(&self) -> String {
+        format!("{}: {}", self.label, self.value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stat_title_joins_label_and_value() {
+        let stat = Stat {
+            group: Group::Cpu,
+            target: Target::ProcessMonitor,
+            label: "Busiest core".into(),
+            value: "37%".into(),
+            accessibility_label: "Busiest core: 37%".into(),
+        };
+        assert_eq!(stat.title(), "Busiest core: 37%");
+    }
+}

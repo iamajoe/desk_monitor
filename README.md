@@ -21,6 +21,7 @@ Needs the Rust toolchain from `rust-toolchain.toml` and [`just`](https://github.
 | `just test` | Run the tests |
 | `just deps-check` | Fail on dependencies that are not exact `=` pins |
 | `just license-audit` | Fail on licences outside the allowlist |
+| `just check-platforms` | Type-check the Linux and Windows stubs |
 | `just ci` | The full gate (what CI runs) |
 | `just bundle` | Build `target/bundle/desk_monitor.app` |
 | `just release` | Zip the app into `dist/desk_monitor-<version>-macos-<arch>.zip` |

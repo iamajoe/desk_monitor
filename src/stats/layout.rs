@@ -49,6 +49,7 @@ pub fn menu_entries(stats: &[Stat]) -> Vec<Entry> {
 mod tests {
     use super::*;
     use crate::stats::Target;
+    use EntryKind::{Header, Row, Separator};
 
     fn stat(group: Group, label: &str) -> Stat {
         Stat {
@@ -76,7 +77,6 @@ mod tests {
         // Act
         let entries = menu_entries(&stats);
         // Assert
-        use EntryKind::{Header, Row, Separator};
         assert_eq!(
             kinds(&entries),
             [

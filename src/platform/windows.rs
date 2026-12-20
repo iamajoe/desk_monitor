@@ -2,17 +2,31 @@
 
 use std::process::ExitCode;
 
+use crate::monitor::Monitor;
+use crate::source::{Readings, StatsSource};
 use crate::stats::Target;
 
-pub fn run_menu_bar() -> ExitCode {
-    todo!("windows not supported yet, see ADR 0002")
+#[derive(Debug)]
+pub struct Source;
+
+impl Source {
+    pub fn new() -> Result<Self, String> {
+        todo!("windows not supported yet, see ADR 0002")
+    }
 }
 
-pub fn read_power_in_watts() -> Option<f32> {
-    todo!("windows not supported yet, see ADR 0002")
+impl StatsSource for Source {
+    fn refresh(&mut self) {
+        todo!("windows not supported yet, see ADR 0002")
+    }
+
+    fn read_stats(&self) -> Readings {
+        todo!("windows not supported yet, see ADR 0002")
+    }
 }
 
-pub fn read_power_draw_watts() -> Option<f32> {
+pub fn run_menu_bar(monitor: Monitor<Source>) -> ExitCode {
+    let _ = monitor;
     todo!("windows not supported yet, see ADR 0002")
 }
 

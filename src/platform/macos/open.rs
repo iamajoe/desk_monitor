@@ -35,7 +35,7 @@ fn url_for(target: &Target) -> Option<objc2::rc::Retained<NSURL>> {
 }
 
 /// System Settings pane address. Newer macOS uses `*.extension` panes, older uses preference panes.
-/// https://developer.apple.com/documentation/devicemanagement/systempreferences-url-schemes
+/// <https://developer.apple.com/documentation/devicemanagement/systempreferences-url-schemes>
 fn settings_url(target: &Target, has_system_settings: bool) -> Option<&'static str> {
     match (target, has_system_settings) {
         (Target::PowerSettings, true) => {

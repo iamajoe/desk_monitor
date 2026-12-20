@@ -2,27 +2,21 @@
 
 use super::Volume;
 
-/// Keeps user-meaningful volumes: drops APFS system sub-volumes (they duplicate `/`),
-/// zero-size volumes and repeated mount points, and labels unnamed volumes by mount point.
+/// Keeps user-meaningful volumes: drops zero-size volumes and repeated mount points, and labels
+/// unnamed volumes by mount point. Platform specific oddities (such as APFS system sub-volumes) are
+/// the platform's to remove before it reports its volumes.
 pub fn select_volumes(volumes: Vec<Volume>) -> Vec<Volume> {
     let mut selected: Vec<Volume> = Vec::new();
     for mut volume in volumes {
-        if is_hidden(&volume) || has_mount_point(&selected, &volume.mount_point) {
+        if volume.total_bytes == 0 || has_mount_point(&selected, &volume.mount_point) {
             continue;
         }
         if volume.name.is_empty() {
-            volume.name = volume.mount_point.clone();
+            volume.name.clone_from(&volume.mount_point);
         }
         selected.push(volume);
     }
     selected
-}
-
-/// APFS exposes system sub-volumes under this prefix that duplicate `/`.
-const SYSTEM_VOLUMES_PREFIX: &str = "/System/Volumes/";
-
-fn is_hidden(volume: &Volume) -> bool {
-    volume.total_bytes == 0 || volume.mount_point.starts_with(SYSTEM_VOLUMES_PREFIX)
 }
 
 fn has_mount_point(volumes: &[Volume], mount_point: &str) -> bool {
@@ -52,14 +46,6 @@ mod tests {
             expected_mounts: Vec<&'static str>,
         }
         let cases = [
-            Case {
-                name: "system sub-volume dropped",
-                input: vec![
-                    volume("Macintosh HD", "/", 100),
-                    volume("Data", "/System/Volumes/Data", 100),
-                ],
-                expected_mounts: vec!["/"],
-            },
             Case {
                 name: "zero total dropped",
                 input: vec![

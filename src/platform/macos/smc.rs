@@ -3,9 +3,9 @@
 //! The SMC key `PSTR` is the total system power in watts. Unlike the battery, it exists on
 //! desktops and while on AC, which is what "Power draw" needs everywhere. The SMC user client has
 //! no public header; the struct layout and selectors below follow the long-standing community
-//! reverse engineering used by open source monitors (e.g. https://github.com/exelban/stats) and
+//! reverse engineering used by open source monitors (e.g. <https://github.com/exelban/stats>) and
 //! are checked at compile time for size. Reads fail soft: any unexpected answer is `None`.
-//! https://developer.apple.com/documentation/iokit/iokitlib_h
+//! <https://developer.apple.com/documentation/iokit/iokitlib_h>
 
 use std::ffi::c_char;
 use std::mem::size_of;
@@ -110,7 +110,7 @@ impl SmcConnection {
                 return None;
             }
             let mut connection: IoObject = 0;
-            let status = IOServiceOpen(service, mach_task_self_, 0, &mut connection);
+            let status = IOServiceOpen(service, mach_task_self_, 0, &raw mut connection);
             IOObjectRelease(service);
             (status == KERN_SUCCESS).then_some(Self(connection))
         }
@@ -126,8 +126,8 @@ impl SmcConnection {
                 SELECTOR_HANDLE_COMMAND,
                 input,
                 size_of::<KeyData>(),
-                &mut output,
-                &mut output_size,
+                &raw mut output,
+                &raw mut output_size,
             )
         };
         (status == KERN_SUCCESS && output.result == 0).then_some(output)

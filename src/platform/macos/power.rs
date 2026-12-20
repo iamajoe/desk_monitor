@@ -2,8 +2,8 @@
 //!
 //! No crate is used: only a handful of C functions are needed, and a hand-written binding keeps
 //! the dependency list short (ADR 0005).
-//! - https://developer.apple.com/documentation/iokit/1523859-iopscopyexternalpoweradapterdeta
-//! - https://developer.apple.com/documentation/iokit/iokitlib_h
+//! - <https://developer.apple.com/documentation/iokit/1523859-iopscopyexternalpoweradapterdeta>
+//! - <https://developer.apple.com/documentation/iokit/iokitlib_h>
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
@@ -51,7 +51,7 @@ unsafe extern "C" {
 }
 
 /// A CoreFoundation object released on drop (the "Create rule").
-/// https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFMemoryMgmt/Concepts/Ownership.html
+/// <https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFMemoryMgmt/Concepts/Ownership.html>
 struct CfOwned(CFTypeRef);
 
 impl CfOwned {
@@ -85,13 +85,13 @@ fn number_value(number: CFTypeRef) -> Option<i64> {
             return None;
         }
         let mut value: i64 = 0;
-        let is_read = CFNumberGetValue(number, CF_NUMBER_SINT64_TYPE, &mut value);
+        let is_read = CFNumberGetValue(number, CF_NUMBER_SINT64_TYPE, &raw mut value);
         is_read.then_some(value)
     }
 }
 
 /// Watts delivered by the connected charger. `None` when no adapter is connected.
-pub fn read_power_in_watts() -> Option<f32> {
+pub(super) fn read_power_in_watts() -> Option<f32> {
     // SAFETY: returns a retained dictionary or null; ownership passes to `CfOwned`.
     let details = CfOwned::from_create(unsafe { IOPSCopyExternalPowerAdapterDetails() })?;
     let key = cf_string(c"Watts")?;
@@ -105,7 +105,7 @@ pub fn read_power_in_watts() -> Option<f32> {
 
 /// Watts the whole system draws. Read from the SMC, which also exists on desktops and on AC.
 /// Falls back to the battery's own voltage and current, which only means system draw on battery.
-pub fn read_power_draw_watts() -> Option<f32> {
+pub(super) fn read_power_draw_watts() -> Option<f32> {
     smc::read_system_power_watts().or_else(read_battery_draw_watts)
 }
 

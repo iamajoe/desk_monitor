@@ -1,4 +1,5 @@
-//! macOS shell and power reads.
+//! macOS: the menu bar shell, readings and opening of targets. It only performs; what to show and
+//! when lives in the portable [`Monitor`](crate::monitor::Monitor).
 //! All Objective-C ownership (`Retained`) and all `unsafe` code stays in this module.
 
 mod menu;
@@ -6,7 +7,8 @@ mod open;
 mod os;
 mod power;
 mod smc;
+mod source;
 
 pub use menu::run_menu_bar;
 pub use open::open_target;
-pub use power::{read_power_draw_watts, read_power_in_watts};
+pub use source::MacosSource as Source;

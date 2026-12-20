@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::StatsSource;
+use super::{Readings, StatsSource};
 use crate::stats::{NetworkRate, Sample, cpu, network, volume};
 
 /// Builds Samples from a source, remembering the last network counters between reads.
@@ -20,48 +20,65 @@ impl<S: StatsSource> Sampler<S> {
         }
     }
 
-    /// Opening sample: two CPU readings `gap` apart. `pause` waits for the gap and `now` is the clock.
+    /// The wrapped source, so tests can inspect and script it.
+    #[cfg(test)]
+    pub(crate) fn source(&self) -> &S {
+        &self.source
+    }
+
+    #[cfg(test)]
+    pub(crate) fn source_mut(&mut self) -> &mut S {
+        &mut self.source
+    }
+
+    /// Opening sample: two CPU measurements about `gap` apart. `pause` waits and `now` is the clock.
+    /// The time the first read took counts towards the gap, so opening is not slower than `gap`
+    /// plus one read.
     pub fn open_with<P, C>(&mut self, gap: Duration, pause: P, mut now: C) -> Sample
     where
         P: FnOnce(Duration),
         C: FnMut() -> Instant,
     {
-        self.source.refresh_cpu();
-        self.previous_network = self.read_network(now());
-        pause(gap);
-        self.source.refresh_cpu();
-        self.build_sample(now())
+        self.source.refresh();
+        let started_at = now();
+        let first = self.source.read_stats();
+        let first_read_at = now();
+        self.previous_network = network_counters(&first, first_read_at);
+        pause(gap.saturating_sub(first_read_at.saturating_duration_since(started_at)));
+        self.source.refresh();
+        let readings = self.source.read_stats();
+        self.build_sample(readings, now())
     }
 
-    /// Later sample: one CPU reading, network rate against the previous sample.
+    /// Later sample: one CPU measurement, network rate against the previous sample.
     pub fn refresh_with<C>(&mut self, mut now: C) -> Sample
     where
         C: FnMut() -> Instant,
     {
-        self.source.refresh_cpu();
-        self.build_sample(now())
+        self.source.refresh();
+        let readings = self.source.read_stats();
+        self.build_sample(readings, now())
     }
 
-    fn read_network(&self, at: Instant) -> Option<(u64, u64, Instant)> {
-        let (down, up) = self.source.network_bytes()?;
-        Some((down, up, at))
-    }
-
-    fn build_sample(&mut self, at: Instant) -> Sample {
-        let usages = self.source.cpu_usages();
-        let current = self.read_network(at);
+    fn build_sample(&mut self, readings: Readings, at: Instant) -> Sample {
+        let current = network_counters(&readings, at);
         let network = network_rate(self.previous_network, current);
         self.previous_network = current;
         Sample {
-            max_core_percent: cpu::max_core_percent(&usages),
-            core_equivalents: cpu::core_equivalents(&usages),
-            memory: self.source.memory(),
-            volumes: volume::select_volumes(self.source.volumes()),
+            max_core_percent: cpu::max_core_percent(&readings.cpu_usages),
+            core_equivalents: cpu::core_equivalents(&readings.cpu_usages),
+            memory: readings.memory,
+            volumes: volume::select_volumes(readings.volumes),
             network,
-            power_in_watts: self.source.power_in_watts(),
-            power_draw_watts: self.source.power_draw_watts(),
+            power_in_watts: readings.power_in_watts,
+            power_draw_watts: readings.power_draw_watts,
         }
     }
+}
+
+fn network_counters(readings: &Readings, at: Instant) -> Option<(u64, u64, Instant)> {
+    let (down, up) = readings.network_bytes?;
+    Some((down, up, at))
 }
 
 fn network_rate(
@@ -80,42 +97,8 @@ fn network_rate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::fake::FakeSource;
     use crate::stats::Volume;
-
-    #[derive(Debug, Default)]
-    struct FakeSource {
-        cpu_refreshes: usize,
-        cpu: Vec<f32>,
-        network: Vec<(u64, u64)>,
-        network_reads: std::cell::Cell<usize>,
-        volumes: Vec<Volume>,
-    }
-
-    impl StatsSource for FakeSource {
-        fn refresh_cpu(&mut self) {
-            self.cpu_refreshes += 1;
-        }
-        fn cpu_usages(&self) -> Vec<f32> {
-            self.cpu.clone()
-        }
-        fn memory(&self) -> Option<(u64, u64)> {
-            None
-        }
-        fn volumes(&self) -> Vec<Volume> {
-            self.volumes.clone()
-        }
-        fn network_bytes(&self) -> Option<(u64, u64)> {
-            let index = self.network_reads.get();
-            self.network_reads.set(index + 1);
-            self.network.get(index).copied()
-        }
-        fn power_in_watts(&self) -> Option<f32> {
-            None
-        }
-        fn power_draw_watts(&self) -> Option<f32> {
-            None
-        }
-    }
 
     /// Clock that advances `step` on every call.
     fn stepping_clock(step: Duration) -> impl FnMut() -> Instant {
@@ -138,24 +121,43 @@ mod tests {
         let gap = Duration::from_millis(200);
         // Act
         let opening = sampler.open_with(gap, |_| {}, stepping_clock(gap));
-        let opening_reads = sampler.source.cpu_refreshes;
+        let opening_reads = sampler.source.refreshes;
         sampler.refresh_with(stepping_clock(gap));
         // Assert
         assert_eq!(opening_reads, 2);
-        assert_eq!(sampler.source.cpu_refreshes, 3);
+        assert_eq!(sampler.source.refreshes, 3);
         assert_eq!(opening.max_core_percent, Some(100.0));
     }
 
     #[test]
-    fn opening_sample_waits_for_the_gap() {
-        // Arrange
-        let mut sampler = Sampler::new(FakeSource::default());
+    fn opening_sample_waits_for_the_gap_minus_the_first_read() {
         let gap = Duration::from_millis(200);
-        let mut waited = None;
-        // Act
-        sampler.open_with(gap, |duration| waited = Some(duration), stepping_clock(gap));
-        // Assert
-        assert_eq!(waited, Some(gap));
+        let cases = [
+            ("instant read", Duration::ZERO, gap),
+            (
+                "50 ms read",
+                Duration::from_millis(50),
+                Duration::from_millis(150),
+            ),
+            (
+                "read slower than the gap",
+                Duration::from_millis(300),
+                Duration::ZERO,
+            ),
+        ];
+        for (name, read_time, expected) in cases {
+            // Arrange
+            let mut sampler = Sampler::new(FakeSource::default());
+            let mut waited = None;
+            // Act
+            sampler.open_with(
+                gap,
+                |duration| waited = Some(duration),
+                stepping_clock(read_time),
+            );
+            // Assert
+            assert_eq!(waited, Some(expected), "{name}");
+        }
     }
 
     #[test]
@@ -214,10 +216,10 @@ mod tests {
         // Arrange
         let source = FakeSource {
             volumes: vec![Volume {
-                name: "Data".into(),
-                mount_point: "/System/Volumes/Data".into(),
-                used_bytes: 1,
-                total_bytes: 2,
+                name: "Empty".into(),
+                mount_point: "/Volumes/Empty".into(),
+                used_bytes: 0,
+                total_bytes: 0,
             }],
             ..FakeSource::default()
         };
