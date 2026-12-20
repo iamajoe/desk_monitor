@@ -245,8 +245,8 @@ mod tests {
             ("Used".to_string(), Target::ProcessMonitor),
             ("Macintosh HD".to_string(), volume("/")),
             ("Backup".to_string(), volume("/Volumes/Backup")),
-            ("Download".to_string(), Target::NetworkSettings),
-            ("Upload".to_string(), Target::NetworkSettings),
+            ("Download".to_string(), Target::ProcessMonitor),
+            ("Upload".to_string(), Target::ProcessMonitor),
             ("Power in".to_string(), Target::PowerSettings),
             ("Power draw".to_string(), Target::PowerSettings),
         ];
