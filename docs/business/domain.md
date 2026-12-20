@@ -20,7 +20,7 @@ Picking a row opens its Target and closes the menu. The Target is platform indep
 - Busiest core, Total load, Used, Download, Upload: the process monitor (macOS: Activity Monitor, just launched, no scripting).
 - Disk rows: that volume in the file manager (macOS: Finder).
 - Power in, Power draw: the power settings (macOS: System Settings, Battery; before macOS 13 the preference panes).
-- Every row carries a spoken hint of where it leads, e.g. "Opens the network settings".
+- Every row carries a spoken hint of where it leads, e.g. "Opens the process monitor".
 ## Lifecycle of a Sample
 - Menu opens: one poll (two CPU readings ~200ms apart), then refresh every 5s.
 - Menu closes: sampling stops. No background work while closed.
