@@ -1,13 +1,8 @@
-//! macOS shell and power reads.
+//! macOS shell: an NSStatusItem whose menu is sampled only while it is open (ADR 0004).
+//! All Objective-C ownership (`Retained`) and all `unsafe` code stays in this module.
 
-pub fn run_menu_bar() {
-    todo!("TODO: macOS menu bar, later criterion")
-}
+mod menu;
+mod power;
 
-pub fn read_power_in_watts() -> Option<f32> {
-    None
-}
-
-pub fn read_power_draw_watts() -> Option<f32> {
-    None
-}
+pub use menu::run_menu_bar;
+pub use power::{read_power_draw_watts, read_power_in_watts};

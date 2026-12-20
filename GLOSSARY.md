@@ -18,6 +18,9 @@ _Avoid_: charging speed
 **Power draw**: Watts the system consumes.
 _Avoid_: battery drain
 
+**Network rate**: Bytes per second received and sent, summed over non-loopback interfaces.
+_Avoid_: bandwidth, speed
+
 **Volume**: A mounted disk shown as one Stat.
 _Avoid_: drive, partition
 
