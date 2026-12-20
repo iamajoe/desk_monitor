@@ -7,7 +7,7 @@ Rows are listed under a header per Group, in this order. A native section header
   - Total load: sum of per-core load in core-equivalents and the core count (`4.3 of 10 cores`).
 - Memory
   - Used: used / total, GiB.
-- Disk: one row per mounted volume, labelled by volume name, used / total, GB (base 10). Volumes under `/System/Volumes/`, with zero size or with a repeated mount point are skipped; an unnamed volume is labelled by its mount point.
+- Disk: one row per mounted volume, labelled by volume name, used / total, GB (base 10). Volumes with zero size or a repeated mount point are skipped and an unnamed volume is labelled by its mount point. macOS also skips the APFS system sub-volumes under `/System/Volumes/` (its own rule, in the macOS source).
 - Network (summed over non-loopback interfaces; base 10, auto-scaled B/s, kB/s, MB/s, GB/s; one decimal below 100 of a unit, integer from 100)
   - Download: Network rate received, e.g. `1.2 MB/s`.
   - Upload: Network rate sent, e.g. `85.0 kB/s`.
@@ -27,5 +27,5 @@ Picking a row opens its Target and closes the menu. The Target is platform indep
 ## Invariants
 - Every value carries its unit.
 - A missing reading shows "—", never 0.
-- Stats core is platform-independent; OS reads sit behind a trait.
+- State and logic are platform-independent (`Monitor`); a platform only fills the common Readings, draws and opens what it is told (ADR 0005).
 - Platform: macOS first; others later (ADR 0002).
