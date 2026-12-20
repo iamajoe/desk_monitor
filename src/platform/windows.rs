@@ -1,6 +1,8 @@
 //! Windows is not supported yet, see docs/adr/0002-macos-first-portable-core.md.
 
-pub fn run_menu_bar() {
+use std::process::ExitCode;
+
+pub fn run_menu_bar() -> ExitCode {
     todo!("windows not supported yet, see ADR 0002")
 }
 

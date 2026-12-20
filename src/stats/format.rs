@@ -7,6 +7,8 @@ pub const MISSING: &str = "—";
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const GB: f64 = 1_000_000_000.0;
+/// Smallest value in a unit that rounds to 1000, shown as "1000" at the integer precision of 100+.
+const PROMOTION_THRESHOLD: f64 = 999.5;
 const RATE_UNITS: [&str; 4] = ["B/s", "kB/s", "MB/s", "GB/s"];
 
 /// Bytes per second auto-scaled in base 10 (`B/s`, `kB/s`, `MB/s`, `GB/s`).
@@ -18,8 +20,8 @@ pub fn format_bytes_per_second(bytes_per_second: u64) -> String {
         value /= 1000.0;
         unit_index += 1;
     }
-    // 999_960 B/s rounds to "1000.0 kB/s"; promote it to the next unit instead.
-    if unit_index < RATE_UNITS.len() - 1 && value >= 999.95 {
+    // 999_500 B/s would print as "1000 kB/s" once rounded; promote it to the next unit instead.
+    if unit_index < RATE_UNITS.len() - 1 && value >= PROMOTION_THRESHOLD {
         value /= 1000.0;
         unit_index += 1;
     }

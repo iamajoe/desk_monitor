@@ -4,6 +4,9 @@
 
 set shell := ["bash", "-uc"]
 
+# Package version from Cargo.toml, used to name the bundle and the release zip.
+version := `grep -m1 '^version' Cargo.toml | cut -d'"' -f2`
+
 default:
     @just --list
 
@@ -147,7 +150,6 @@ bundle:
     #!/usr/bin/env bash
     set -euo pipefail
     cargo build --locked --release
-    version="$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
     app="target/bundle/desk_monitor.app"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS"
@@ -161,8 +163,8 @@ bundle:
         <key>CFBundleName</key><string>desk_monitor</string>
         <key>CFBundleExecutable</key><string>desk_monitor</string>
         <key>CFBundlePackageType</key><string>APPL</string>
-        <key>CFBundleShortVersionString</key><string>${version}</string>
-        <key>CFBundleVersion</key><string>${version}</string>
+        <key>CFBundleShortVersionString</key><string>{{version}}</string>
+        <key>CFBundleVersion</key><string>{{version}}</string>
         <key>LSUIElement</key><true/>
     </dict>
     </plist>
@@ -173,8 +175,7 @@ bundle:
 release: bundle
     #!/usr/bin/env bash
     set -euo pipefail
-    version="$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
     mkdir -p dist
-    ditto -c -k --keepParent target/bundle/desk_monitor.app "dist/desk_monitor-${version}-macos-$(uname -m).zip"
+    ditto -c -k --keepParent target/bundle/desk_monitor.app "dist/desk_monitor-{{version}}-macos-$(uname -m).zip"
 
 ci: deps-check lint test license-audit

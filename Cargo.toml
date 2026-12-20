@@ -25,9 +25,13 @@ objc2-foundation = "=0.3.2"
 objc2-app-kit = "=0.3.2"
 
 [lints.rust]
+# `unsafe` is only allowed in `src/platform/macos` (see the `allow` there and ADR 0005).
+unsafe_code = "deny"
 unused_must_use = "deny"
 missing_debug_implementations = "warn"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 dbg_macro = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

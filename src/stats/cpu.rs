@@ -2,7 +2,7 @@
 
 /// Utilization of the busiest core. `None` when there are no cores.
 pub fn max_core_percent(usages: &[f32]) -> Option<f32> {
-    usages.iter().copied().reduce(f32::max)
+    usages.iter().copied().map(valid_percent).reduce(f32::max)
 }
 
 /// Sum of per-core load expressed in cores, and the core count. `None` when there are no cores.
@@ -10,8 +10,16 @@ pub fn core_equivalents(usages: &[f32]) -> Option<(f32, usize)> {
     if usages.is_empty() {
         return None;
     }
-    let total_percent: f32 = usages.iter().sum();
+    let total_percent: f32 = usages.iter().copied().map(valid_percent).sum();
     Some((total_percent / 100.0, usages.len()))
+}
+
+/// OS readings can glitch (NaN, negative, above 100). They must not leak into the menu.
+fn valid_percent(percent: f32) -> f32 {
+    if percent.is_nan() {
+        return 0.0;
+    }
+    percent.clamp(0.0, 100.0)
 }
 
 #[cfg(test)]

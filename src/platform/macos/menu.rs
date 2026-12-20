@@ -2,6 +2,7 @@
 //! https://developer.apple.com/documentation/appkit/nsmenudelegate
 
 use std::cell::Cell;
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
@@ -26,6 +27,7 @@ struct Ivars {
     sampler: Cell<Option<Sampler<SysinfoSource>>>,
     timer: Cell<Option<Retained<NSTimer>>>,
     menu: Cell<Option<Retained<NSMenu>>>,
+    /// Held only to keep the menu bar item alive; dropping it removes the item.
     status_item: Cell<Option<Retained<NSStatusItem>>>,
 }
 
@@ -166,13 +168,13 @@ impl MenuController {
 }
 
 /// Shows the status item and runs the application until it is quit.
-pub fn run_menu_bar() {
+pub fn run_menu_bar() -> ExitCode {
     let Some(mtm) = MainThreadMarker::new() else {
         eprintln!(
             "{}: the menu bar must be driven from the main thread",
             config::APP_NAME
         );
-        return;
+        return ExitCode::FAILURE;
     };
     let sampler = match SysinfoSource::new() {
         Ok(source) => Sampler::new(source),
@@ -181,7 +183,7 @@ pub fn run_menu_bar() {
                 "{}: cannot read system information: {error}",
                 config::APP_NAME
             );
-            return;
+            return ExitCode::FAILURE;
         }
     };
 
@@ -205,6 +207,7 @@ pub fn run_menu_bar() {
     controller.show(&[]);
 
     app.run();
+    ExitCode::SUCCESS
 }
 
 /// Template SF Symbol (follows light/dark); falls back to a text title when it is unavailable.

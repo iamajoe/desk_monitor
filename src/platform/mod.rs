@@ -2,6 +2,7 @@
 //! functions with the same signatures, so no trait objects are needed (ADR 0005).
 
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{read_power_draw_watts, read_power_in_watts, run_menu_bar};
