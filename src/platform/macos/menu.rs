@@ -7,19 +7,24 @@ use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSImage, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSFont, NSFontAttributeName,
+    NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem,
+    NSVariableStatusItemLength,
 };
 use objc2_foundation::{
-    NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, ns_string,
+    NSAttributedString, NSDictionary, NSObject, NSObjectProtocol, NSOperatingSystemVersion,
+    NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, ns_string,
 };
 
 use crate::config;
 use crate::source::{Sampler, SysinfoSource};
 use crate::stats::format::stats_from_sample;
-use crate::stats::{Sample, Stat};
+use crate::stats::layout::{Entry, EntryKind, menu_entries};
+use crate::stats::{Group, Sample, Stat};
 
 /// Delegate state. `Cell<Option<T>>` with take/set avoids shared ownership and interior borrows.
 #[derive(Default)]
@@ -29,6 +34,8 @@ struct Ivars {
     menu: Cell<Option<Retained<NSMenu>>>,
     /// Held only to keep the menu bar item alive; dropping it removes the item.
     status_item: Cell<Option<Retained<NSStatusItem>>>,
+    /// Kinds of the items currently in the menu, to tell if it can be updated in place.
+    shape: Cell<Vec<EntryKind>>,
 }
 
 define_class!(
@@ -96,42 +103,72 @@ impl MenuController {
         self.show(&stats_from_sample(&sample));
     }
 
-    /// Shows the Stats as rows above the footer (separator and Quit item).
-    /// While the row count is unchanged only the texts are updated, so an open menu does not
-    /// get rebuilt under the pointer and assistive technology keeps its place.
+    /// Shows the Stats grouped under headers, above the footer (separator and Quit item).
+    /// While the shape of the menu is unchanged only the row texts are updated, so an open menu
+    /// does not get rebuilt under the pointer and assistive technology keeps its place.
     fn show(&self, stats: &[Stat]) {
         let Some(menu) = self.ivars().menu.take() else {
             return;
         };
-        if menu.numberOfItems() == (stats.len() + FOOTER_ITEM_COUNT) as isize {
-            update_rows(&menu, stats);
+        let entries = menu_entries(stats);
+        let shape: Vec<EntryKind> = entries.iter().map(Entry::kind).collect();
+        if self.ivars().shape.take() == shape {
+            update_rows(&menu, &entries);
         } else {
-            self.rebuild(&menu, stats);
+            self.rebuild(&menu, &entries);
         }
+        self.ivars().shape.set(shape);
         self.ivars().menu.set(Some(menu));
     }
 
-    fn rebuild(&self, menu: &NSMenu, stats: &[Stat]) {
+    fn rebuild(&self, menu: &NSMenu, entries: &[Entry]) {
         menu.removeAllItems();
-        for stat in stats {
-            menu.addItem(&self.row_item(stat));
+        for entry in entries {
+            menu.addItem(&self.entry_item(entry));
         }
-        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        if !entries.is_empty() {
+            menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        }
         menu.addItem(&self.quit_item());
     }
 
+    fn entry_item(&self, entry: &Entry) -> Retained<NSMenuItem> {
+        match entry {
+            Entry::Header(group) => self.header_item(*group),
+            Entry::Row(stat) => self.row_item(stat),
+            Entry::Separator => NSMenuItem::separatorItem(self.mtm()),
+        }
+    }
+
+    /// Native section header on macOS 14+, a bold disabled item before that.
+    /// https://developer.apple.com/documentation/appkit/nsmenuitem/sectionheader(title:)
+    fn header_item(&self, group: Group) -> Retained<NSMenuItem> {
+        let title = NSString::from_str(group.title());
+        if has_native_section_headers() {
+            return NSMenuItem::sectionHeaderWithTitle(&title, self.mtm());
+        }
+        let item = self.disabled_item(&title);
+        item.setAttributedTitle(Some(&bold_title(&title)));
+        item
+    }
+
     fn row_item(&self, stat: &Stat) -> Retained<NSMenuItem> {
+        let item = self.disabled_item(&NSString::from_str(&row_title(stat)));
+        item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
+        item
+    }
+
+    fn disabled_item(&self, title: &NSString) -> Retained<NSMenuItem> {
         // SAFETY: a nil action and an empty key equivalent are valid arguments.
         let item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(self.mtm()),
-                &NSString::from_str(&row_title(stat)),
+                title,
                 None,
                 ns_string!(""),
             )
         };
         item.setEnabled(false);
-        item.setAccessibilityLabel(Some(&NSString::from_str(&stat.accessibility_label)));
         item
     }
 
@@ -175,16 +212,39 @@ impl MenuController {
     }
 }
 
-/// Separator and Quit item below the rows.
-const FOOTER_ITEM_COUNT: usize = 2;
+/// Section headers (`NSMenuItem.sectionHeader(title:)`) exist from macOS 14.
+fn has_native_section_headers() -> bool {
+    let sonoma = NSOperatingSystemVersion {
+        majorVersion: 14,
+        minorVersion: 0,
+        patchVersion: 0,
+    };
+    NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(sonoma)
+}
+
+fn bold_title(title: &NSString) -> Retained<NSAttributedString> {
+    let font = NSFont::boldSystemFontOfSize(NSFont::systemFontSize());
+    // SAFETY: `NSFontAttributeName` is a valid attribute key and its value is an NSFont.
+    unsafe {
+        let attributes = NSDictionary::from_slices(&[NSFontAttributeName], &[&*font as &AnyObject]);
+        NSAttributedString::initWithString_attributes(
+            NSAttributedString::alloc(),
+            title,
+            Some(&attributes),
+        )
+    }
+}
 
 fn row_title(stat: &Stat) -> String {
     format!("{}: {}", stat.label, stat.value)
 }
 
 /// Rows are disabled, so VoiceOver reads the explicit accessibility label with spelled-out symbols.
-fn update_rows(menu: &NSMenu, stats: &[Stat]) {
-    for (index, stat) in stats.iter().enumerate() {
+fn update_rows(menu: &NSMenu, entries: &[Entry]) {
+    for (index, entry) in entries.iter().enumerate() {
+        let Entry::Row(stat) = entry else {
+            continue;
+        };
         let Some(item) = menu.itemAtIndex(index as isize) else {
             continue;
         };

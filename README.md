@@ -1,6 +1,6 @@
 # desk_monitor
 
-A tiny menu bar system monitor. Click the menu bar item to see a menu of key/value Stats: busiest core, core usage, memory, disk per volume, network down/up, power in and power draw.
+A tiny menu bar system monitor. Click the menu bar item to see a menu of key/value Stats: grouped under CPU (busiest core, total load), Memory, Disk (per volume), Network (download, upload) and Power (power in, power draw).
 
 It samples **only while the menu is open**: nothing runs in the background while it is closed. No network access, no telemetry, no configuration.
 

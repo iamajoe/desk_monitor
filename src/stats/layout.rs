@@ -30,8 +30,19 @@ impl Entry {
 
 /// A header before the first row of each group and a separator between groups.
 pub fn menu_entries(stats: &[Stat]) -> Vec<Entry> {
-    let _ = stats;
-    todo!("TODO: stub for the red gate")
+    let mut entries = Vec::new();
+    let mut current_group: Option<Group> = None;
+    for stat in stats {
+        if current_group != Some(stat.group) {
+            if current_group.is_some() {
+                entries.push(Entry::Separator);
+            }
+            entries.push(Entry::Header(stat.group));
+            current_group = Some(stat.group);
+        }
+        entries.push(Entry::Row(stat.clone()));
+    }
+    entries
 }
 
 #[cfg(test)]

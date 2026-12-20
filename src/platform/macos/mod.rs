@@ -3,6 +3,7 @@
 
 mod menu;
 mod power;
+mod smc;
 
 pub use menu::run_menu_bar;
 pub use power::{read_power_draw_watts, read_power_in_watts};

@@ -8,6 +8,8 @@
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
 
+use super::smc;
+
 type CFTypeRef = *const c_void;
 type CFStringRef = *const c_void;
 type CFDictionaryRef = *const c_void;
@@ -101,9 +103,15 @@ pub fn read_power_in_watts() -> Option<f32> {
     number_value(value).map(|watts| watts as f32)
 }
 
-/// Watts the system draws from the battery. `None` on external power or without a battery,
-/// because on AC the battery current reflects charging, not system draw.
+/// Watts the whole system draws. Read from the SMC, which also exists on desktops and on AC.
+/// Falls back to the battery's own voltage and current, which only means system draw on battery.
 pub fn read_power_draw_watts() -> Option<f32> {
+    smc::read_system_power_watts().or_else(read_battery_draw_watts)
+}
+
+/// `None` on external power or without a battery: on AC the battery current reflects charging,
+/// not system draw.
+fn read_battery_draw_watts() -> Option<f32> {
     let battery = BatteryService::open()?;
     if battery.is_external_power_connected()? {
         return None;

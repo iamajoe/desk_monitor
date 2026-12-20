@@ -6,16 +6,19 @@ _Avoid_: metric, widget, item
 **Sample**: One reading of all Stats at a moment in time.
 _Avoid_: snapshot, tick
 
-**Max core**: Utilization of the busiest single CPU core, 0–100%.
-_Avoid_: peak CPU
+**Busiest core**: Utilization of the busiest single CPU core, 0–100%.
+_Avoid_: max core, peak CPU
 
-**Core-equivalents**: Sum of per-core load expressed in cores (4.3 of 10).
-_Avoid_: cores used, busy cores
+**Total load**: Sum of per-core load expressed in cores (4.3 of 10 cores).
+_Avoid_: core usage, core-equivalents, cores used
+
+**Group**: A titled section of the menu that holds related Stats (CPU, Memory, Disk, Network, Power).
+_Avoid_: category, section
 
 **Power in**: Watts received from the charger.
 _Avoid_: charging speed
 
-**Power draw**: Watts the system consumes.
+**Power draw**: Watts the whole system consumes, with or without a battery.
 _Avoid_: battery drain
 
 **Network rate**: Bytes per second received and sent, summed over non-loopback interfaces.

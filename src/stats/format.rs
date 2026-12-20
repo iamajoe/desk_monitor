@@ -1,6 +1,6 @@
 //! Pure formatting of a [`Sample`] into menu rows.
 
-use super::{Group, NetworkRate, Sample, Stat};
+use super::{Group, Sample, Stat};
 
 /// Shown for any reading that is unavailable. Never `0`.
 pub const MISSING: &str = "—";
@@ -32,30 +32,27 @@ pub fn format_bytes_per_second(bytes_per_second: u64) -> String {
     format!("{value:.1} {unit}")
 }
 
-/// Spoken form of a row: `"<label>: <value>"` with arrows and the missing marker spelled out.
+/// Spoken form of a row: `"<label>: <value>"` with the missing marker spelled out.
 pub fn accessibility_label(label: &str, value: &str) -> String {
-    let spoken = value
-        .replace("↓ ", "down ")
-        .replace(" ↑ ", ", up ")
-        .replace(MISSING, "unavailable");
+    let spoken = value.replace(MISSING, "unavailable");
     format!("{label}: {spoken}")
 }
 
-/// Formats the sample as rows in menu order: Max core, Core usage, Memory, one row per
-/// Volume, Network, Power in, and Power draw only when it is available.
+/// Formats the sample as rows grouped in menu order: CPU, Memory, Disk (one row per Volume),
+/// Network, Power. Power draw is only listed when it is available.
 pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
     let mut stats = vec![
         stat(
             Group::Cpu,
-            "Max core",
+            "Busiest core",
             sample.max_core_percent.map(format_percent),
         ),
         stat(
             Group::Cpu,
-            "Core usage",
-            sample.core_equivalents.map(format_core_usage),
+            "Total load",
+            sample.core_equivalents.map(format_total_load),
         ),
-        stat(Group::Memory, "Memory", sample.memory.map(format_memory)),
+        stat(Group::Memory, "Used", sample.memory.map(format_memory)),
     ];
     for volume in &sample.volumes {
         let value = format!(
@@ -65,10 +62,16 @@ pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
         );
         stats.push(stat(Group::Disk, &volume.name, Some(value)));
     }
+    let rate = sample.network;
     stats.push(stat(
         Group::Network,
-        "Network",
-        sample.network.map(format_network),
+        "Download",
+        rate.map(|rate| format_bytes_per_second(rate.down_bytes_per_second)),
+    ));
+    stats.push(stat(
+        Group::Network,
+        "Upload",
+        rate.map(|rate| format_bytes_per_second(rate.up_bytes_per_second)),
     ));
     stats.push(stat(
         Group::Power,
@@ -96,9 +99,9 @@ fn format_percent(percent: f32) -> String {
     format!("{:.0}%", percent.round())
 }
 
-fn format_core_usage(usage: (f32, usize)) -> String {
-    let (equivalents, cores) = usage;
-    format!("{equivalents:.1} / {cores} cores")
+fn format_total_load(load: (f32, usize)) -> String {
+    let (core_equivalents, cores) = load;
+    format!("{core_equivalents:.1} of {cores} cores")
 }
 
 fn format_memory(memory: (u64, u64)) -> String {
@@ -110,14 +113,6 @@ fn format_gigabytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / GB)
 }
 
-fn format_network(rate: NetworkRate) -> String {
-    format!(
-        "↓ {} ↑ {}",
-        format_bytes_per_second(rate.down_bytes_per_second),
-        format_bytes_per_second(rate.up_bytes_per_second)
-    )
-}
-
 fn format_watts(watts: f32) -> String {
     format!("{:.0} W", watts.round())
 }
@@ -125,7 +120,7 @@ fn format_watts(watts: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stats::Volume;
+    use crate::stats::{NetworkRate, Volume};
 
     #[test]
     fn format_bytes_per_second_scales_units() {
