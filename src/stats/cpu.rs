@@ -1,0 +1,67 @@
+//! Pure CPU calculations over per-core usage percentages.
+
+/// Utilization of the busiest core. `None` when there are no cores.
+pub fn max_core_percent(usages: &[f32]) -> Option<f32> {
+    let _ = usages;
+    todo!("TODO: stub for the red gate")
+}
+
+/// Sum of per-core load expressed in cores, and the core count. `None` when there are no cores.
+pub fn core_equivalents(usages: &[f32]) -> Option<(f32, usize)> {
+    let _ = usages;
+    todo!("TODO: stub for the red gate")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Case {
+        name: &'static str,
+        usages: Vec<f32>,
+        max: Option<f32>,
+        equivalents: Option<(f32, usize)>,
+    }
+
+    fn cases() -> Vec<Case> {
+        vec![
+            Case { name: "typical", usages: vec![10.0, 87.4, 3.0], max: Some(87.4), equivalents: Some((1.004, 3)) },
+            Case { name: "mixed", usages: vec![50.0, 100.0, 0.0, 30.0], max: Some(100.0), equivalents: Some((1.8, 4)) },
+            Case { name: "single core", usages: vec![42.0], max: Some(42.0), equivalents: Some((0.42, 1)) },
+            Case { name: "all zero", usages: vec![0.0, 0.0], max: Some(0.0), equivalents: Some((0.0, 2)) },
+            Case { name: "all hundred", usages: vec![100.0; 4], max: Some(100.0), equivalents: Some((4.0, 4)) },
+            Case { name: "empty", usages: vec![], max: None, equivalents: None },
+        ]
+    }
+
+    #[test]
+    fn max_core_percent_returns_busiest_core() {
+        for case in cases() {
+            // Act
+            let actual = max_core_percent(&case.usages);
+            // Assert
+            assert_eq!(actual, case.max, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn core_equivalents_sums_load_in_cores() {
+        for case in cases() {
+            // Act
+            let actual = core_equivalents(&case.usages);
+            // Assert
+            match (actual, case.equivalents) {
+                (Some((got, got_count)), Some((want, want_count))) => {
+                    assert!((got - want).abs() < 1e-4, "{}: {got} vs {want}", case.name);
+                    assert_eq!(got_count, want_count, "{}", case.name);
+                }
+                (got, want) => assert_eq!(got, want, "{}", case.name),
+            }
+        }
+    }
+
+    #[test]
+    fn core_equivalents_matches_spec_example_exactly() {
+        assert_eq!(core_equivalents(&[50.0, 100.0, 0.0, 30.0]), Some((1.8, 4)));
+    }
+}

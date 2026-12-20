@@ -1,0 +1,161 @@
+//! Pure formatting of a [`Sample`] into menu rows.
+
+use super::{NetworkRate, Sample, Stat};
+
+/// Shown for any reading that is unavailable. Never `0`.
+pub const MISSING: &str = "—";
+
+/// Bytes per second auto-scaled in base 10 (`B/s`, `kB/s`, `MB/s`, `GB/s`).
+pub fn format_bytes_per_second(bytes_per_second: u64) -> String {
+    let _ = bytes_per_second;
+    todo!("TODO: stub for the red gate")
+}
+
+/// Spoken form of a row: `"<label>: <value>"` with arrows and the missing marker spelled out.
+pub fn accessibility_label(label: &str, value: &str) -> String {
+    let _ = (label, value);
+    todo!("TODO: stub for the red gate")
+}
+
+/// Formats the sample as rows in menu order: Max core, Core usage, Memory, one row per
+/// Volume, Network, Power in, and Power draw only when it is available.
+pub fn stats_from_sample(sample: &Sample) -> Vec<Stat> {
+    let _ = sample;
+    let _ = NetworkRate { down_bytes_per_second: 0, up_bytes_per_second: 0 };
+    todo!("TODO: stub for the red gate")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::Volume;
+
+    #[test]
+    fn format_bytes_per_second_scales_units() {
+        let cases = [
+            ("zero", 0, "0 B/s"),
+            ("below one kilobyte", 999, "999 B/s"),
+            ("one kilobyte", 1_000, "1.0 kB/s"),
+            ("below hundred kilobytes", 99_900, "99.9 kB/s"),
+            ("hundred kilobytes", 100_000, "100 kB/s"),
+            ("one megabyte", 1_000_000, "1.0 MB/s"),
+            ("megabyte decimal", 1_234_567, "1.2 MB/s"),
+            ("eighty five kilobytes", 85_000, "85.0 kB/s"),
+            ("one gigabyte", 1_000_000_000, "1.0 GB/s"),
+            ("rounds up into next unit", 999_960, "1.0 MB/s"),
+        ];
+        for (name, input, expected) in cases {
+            // Act
+            let actual = format_bytes_per_second(input);
+            // Assert
+            assert_eq!(actual, expected, "{name}");
+        }
+    }
+
+    fn full_sample() -> Sample {
+        Sample {
+            max_core_percent: Some(37.4),
+            core_equivalents: Some((4.3, 10)),
+            memory: Some((13_314_398_618, 34_359_738_368)),
+            volumes: vec![
+                Volume { name: "Macintosh HD".into(), mount_point: "/".into(), used_bytes: 245_100_000_000, total_bytes: 494_400_000_000 },
+                Volume { name: "Backup".into(), mount_point: "/Volumes/Backup".into(), used_bytes: 1_000_000_000, total_bytes: 2_000_000_000 },
+            ],
+            network: Some(NetworkRate { down_bytes_per_second: 1_200_000, up_bytes_per_second: 85_000 }),
+            power_in_watts: Some(60.6),
+            power_draw_watts: Some(12.4),
+        }
+    }
+
+    fn pairs(stats: &[Stat]) -> Vec<(String, String)> {
+        stats.iter().map(|stat| (stat.label.clone(), stat.value.clone())).collect()
+    }
+
+    #[test]
+    fn stats_from_sample_formats_full_sample_in_order() {
+        // Act
+        let stats = stats_from_sample(&full_sample());
+        // Assert
+        let expected: Vec<(String, String)> = [
+            ("Max core", "37%"),
+            ("Core usage", "4.3 / 10 cores"),
+            ("Memory", "12.4 / 32.0 GiB"),
+            ("Macintosh HD", "245.1 / 494.4 GB"),
+            ("Backup", "1.0 / 2.0 GB"),
+            ("Network", "↓ 1.2 MB/s ↑ 85.0 kB/s"),
+            ("Power in", "61 W"),
+            ("Power draw", "12 W"),
+        ]
+        .into_iter()
+        .map(|(label, value)| (label.to_string(), value.to_string()))
+        .collect();
+        assert_eq!(pairs(&stats), expected);
+    }
+
+    #[test]
+    fn stats_from_sample_with_nothing_available_shows_dashes() {
+        // Act
+        let stats = stats_from_sample(&Sample::default());
+        // Assert
+        let expected: Vec<(String, String)> = [
+            ("Max core", "—"),
+            ("Core usage", "—"),
+            ("Memory", "—"),
+            ("Network", "—"),
+            ("Power in", "—"),
+        ]
+        .into_iter()
+        .map(|(label, value)| (label.to_string(), value.to_string()))
+        .collect();
+        assert_eq!(pairs(&stats), expected);
+    }
+
+    #[test]
+    fn stats_from_sample_omits_power_draw_only_when_missing() {
+        let mut sample = full_sample();
+        sample.power_draw_watts = None;
+        let stats = stats_from_sample(&sample);
+        assert!(stats.iter().all(|stat| stat.label != "Power draw"));
+        assert!(stats.iter().any(|stat| stat.label == "Power in"));
+    }
+
+    #[test]
+    fn stats_from_sample_never_shows_zero_for_missing_reading() {
+        let stats = stats_from_sample(&Sample::default());
+        assert!(stats.iter().all(|stat| !stat.value.starts_with('0')));
+    }
+
+    #[test]
+    fn rounding_of_percent_and_watts() {
+        let cases = [
+            ("percent rounds down", Some(36.4_f32), Some(0.4_f32), "36%", "0 W"),
+            ("percent rounds up", Some(36.5), Some(0.5), "37%", "1 W"),
+            ("full", Some(100.0), Some(99.6), "100%", "100 W"),
+        ];
+        for (name, percent, watts, expected_percent, expected_watts) in cases {
+            let sample = Sample { max_core_percent: percent, power_in_watts: watts, ..Sample::default() };
+            let stats = stats_from_sample(&sample);
+            assert_eq!(stats[0].value, expected_percent, "{name}");
+            assert_eq!(stats.last().map(|stat| stat.value.as_str()), Some(expected_watts), "{name}");
+        }
+    }
+
+    #[test]
+    fn accessibility_label_spells_out_arrows_and_dash() {
+        let cases = [
+            ("network", "Network", "↓ 1.2 MB/s ↑ 85 kB/s", "Network: down 1.2 MB/s, up 85 kB/s"),
+            ("missing", "Power in", "—", "Power in: unavailable"),
+            ("plain", "Max core", "37%", "Max core: 37%"),
+        ];
+        for (name, label, value, expected) in cases {
+            assert_eq!(accessibility_label(label, value), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn stats_carry_accessibility_labels() {
+        let stats = stats_from_sample(&Sample::default());
+        let power_in = stats.iter().find(|stat| stat.label == "Power in");
+        assert_eq!(power_in.map(|stat| stat.accessibility_label.as_str()), Some("Power in: unavailable"));
+    }
+}

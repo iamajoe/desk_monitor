@@ -1,0 +1,33 @@
+[package]
+name = "desk_monitor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Menu bar system monitor that samples only while its menu is open"
+license = "MIT"
+publish = false
+
+[lib]
+name = "desk_monitor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "desk_monitor"
+path = "src/main.rs"
+
+# Exact pins only; Cargo.lock is committed. See docs/adr/0005.
+[dependencies]
+sysinfo = "=0.40.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-foundation = "=0.3.2"
+objc2-app-kit = "=0.3.2"
+
+[lints.rust]
+unused_must_use = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
