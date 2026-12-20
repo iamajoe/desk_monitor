@@ -1,0 +1,6 @@
+[required]
+files = ["docs/business/business-model.md", "docs/business/domain.md", "docs/business/audience.md", "GLOSSARY.md", "docs/architecture/standards.md"]
+[optional]
+paths = ["docs/adr/", "docs/branding/", "docs/designs/", "docs/agents/"]
+[retrieval]
+max_required_lines = 150
