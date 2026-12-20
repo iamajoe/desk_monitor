@@ -2,7 +2,7 @@
 //! https://developer.apple.com/documentation/appkit/nsmenudelegate
 
 use std::cell::Cell;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -17,8 +17,8 @@ use objc2_foundation::{
 
 use crate::config;
 use crate::source::{Sampler, SysinfoSource};
-use crate::stats::Stat;
 use crate::stats::format::stats_from_sample;
+use crate::stats::{Sample, Stat};
 
 /// Delegate state. `Cell<Option<T>>` with take/set avoids shared ownership and interior borrows.
 #[derive(Default)]
@@ -72,23 +72,24 @@ impl MenuController {
     }
 
     fn take_opening_sample(&self) {
-        let Some(mut sampler) = self.ivars().sampler.take() else {
-            return;
-        };
-        let sample = sampler.open_with(
-            config::OPENING_CPU_GAP,
-            std::thread::sleep,
-            std::time::Instant::now,
-        );
-        self.ivars().sampler.set(Some(sampler));
-        self.show(&stats_from_sample(&sample));
+        self.sample_and_show(|sampler| {
+            sampler.open_with(config::OPENING_CPU_GAP, std::thread::sleep, Instant::now)
+        });
     }
 
     fn take_refresh_sample(&self) {
+        self.sample_and_show(|sampler| sampler.refresh_with(Instant::now));
+    }
+
+    /// Takes the sampler out of its cell, samples, puts it back and shows the rows.
+    fn sample_and_show<F>(&self, sample: F)
+    where
+        F: FnOnce(&mut Sampler<SysinfoSource>) -> Sample,
+    {
         let Some(mut sampler) = self.ivars().sampler.take() else {
             return;
         };
-        let sample = sampler.refresh_with(std::time::Instant::now);
+        let sample = sample(&mut sampler);
         self.ivars().sampler.set(Some(sampler));
         self.show(&stats_from_sample(&sample));
     }

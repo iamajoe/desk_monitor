@@ -29,6 +29,9 @@ unsafe extern "C" {
     fn CFNumberGetValue(number: CFTypeRef, number_type: i32, value: *mut i64) -> bool;
     fn CFBooleanGetValue(boolean: CFTypeRef) -> bool;
     fn CFRelease(object: CFTypeRef);
+    fn CFGetTypeID(object: CFTypeRef) -> usize;
+    fn CFNumberGetTypeID() -> usize;
+    fn CFBooleanGetTypeID() -> usize;
 }
 
 #[link(name = "IOKit", kind = "framework")]
@@ -73,11 +76,16 @@ fn cf_string(text: &CStr) -> Option<CfOwned> {
     CfOwned::from_create(string)
 }
 
-fn number_value(number: &CfOwned) -> Option<i64> {
-    let mut value: i64 = 0;
-    // SAFETY: `number` is a live CFNumber and `value` is a valid 64-bit destination.
-    let is_read = unsafe { CFNumberGetValue(number.0, CF_NUMBER_SINT64_TYPE, &mut value) };
-    is_read.then_some(value)
+fn number_value(number: CFTypeRef) -> Option<i64> {
+    // SAFETY: `number` is a live CF object; the type is checked before it is read as a CFNumber.
+    unsafe {
+        if CFGetTypeID(number) != CFNumberGetTypeID() {
+            return None;
+        }
+        let mut value: i64 = 0;
+        let is_read = CFNumberGetValue(number, CF_NUMBER_SINT64_TYPE, &mut value);
+        is_read.then_some(value)
+    }
 }
 
 /// Watts delivered by the connected charger. `None` when no adapter is connected.
@@ -90,10 +98,7 @@ pub fn read_power_in_watts() -> Option<f32> {
     if value.is_null() {
         return None;
     }
-    let mut watts: i64 = 0;
-    // SAFETY: `value` is a CFNumber stored under "Watts"; `watts` is a valid destination.
-    let is_read = unsafe { CFNumberGetValue(value, CF_NUMBER_SINT64_TYPE, &mut watts) };
-    is_read.then_some(watts as f32)
+    number_value(value).map(|watts| watts as f32)
 }
 
 /// Watts the system draws from the battery. `None` on external power or without a battery,
@@ -135,13 +140,18 @@ impl BatteryService {
     }
 
     fn number_property(&self, name: &CStr) -> Option<i64> {
-        number_value(&self.property(name)?)
+        number_value(self.property(name)?.0)
     }
 
     fn is_external_power_connected(&self) -> Option<bool> {
         let value = self.property(c"ExternalConnected")?;
-        // SAFETY: the property is a CFBoolean.
-        Some(unsafe { CFBooleanGetValue(value.0) })
+        // SAFETY: the value is live; the type is checked before it is read as a CFBoolean.
+        unsafe {
+            if CFGetTypeID(value.0) != CFBooleanGetTypeID() {
+                return None;
+            }
+            Some(CFBooleanGetValue(value.0))
+        }
     }
 }
 

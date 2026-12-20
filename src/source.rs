@@ -22,7 +22,7 @@ pub trait StatsSource {
 
 /// Portable reads through `sysinfo`; power reads are delegated to the platform module.
 ///
-/// Disks, networks and memory are read through fresh handles on every call: a Sample is taken
+/// Disks and networks are read through fresh handles on every call: a Sample is taken
 /// at most every few seconds, so there is no state worth keeping between reads.
 /// https://docs.rs/sysinfo/0.40.5/sysinfo/
 #[derive(Debug)]
@@ -40,12 +40,17 @@ impl SysinfoSource {
 
 /// Loopback interface names (`lo`, `lo0`) are excluded from network totals.
 fn is_loopback(interface_name: &str) -> bool {
-    interface_name.starts_with("lo")
+    match interface_name.strip_prefix("lo") {
+        Some(suffix) => suffix.chars().all(|character| character.is_ascii_digit()),
+        None => false,
+    }
 }
 
 impl StatsSource for SysinfoSource {
     fn refresh_cpu(&mut self) {
+        // Memory is refreshed here too so one refresh per sample keeps all System reads current.
         self.system.refresh_cpu_usage();
+        self.system.refresh_memory();
     }
 
     fn cpu_usages(&self) -> Vec<f32> {
@@ -53,11 +58,9 @@ impl StatsSource for SysinfoSource {
     }
 
     fn memory(&self) -> Option<(u64, u64)> {
-        let mut system = System::new().ok()?;
-        system.refresh_memory();
-        match system.total_memory() {
+        match self.system.total_memory() {
             0 => None,
-            total => Some((system.used_memory(), total)),
+            total => Some((self.system.used_memory(), total)),
         }
     }
 
@@ -214,6 +217,23 @@ mod tests {
             let reading = current;
             current += step;
             reading
+        }
+    }
+
+    #[test]
+    fn is_loopback_matches_only_loopback_names() {
+        let cases = [
+            ("lo", true),
+            ("lo0", true),
+            ("en0", false),
+            ("lowpan0", false),
+            ("bridge0", false),
+        ];
+        for (name, expected) in cases {
+            // Act
+            let actual = is_loopback(name);
+            // Assert
+            assert_eq!(actual, expected, "{name}");
         }
     }
 
